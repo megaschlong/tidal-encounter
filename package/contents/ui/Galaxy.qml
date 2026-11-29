@@ -1,0 +1,57 @@
+// SPDX-License-Identifier: MIT
+import QtQuick
+import org.saxon.galaxy 1.0
+
+Item {
+    id: root
+    property bool running: true
+    // 0 freezes the scene, 1 is the default pace, 4 is four times as fast
+    property real speed: 1
+    property real pulseSeconds: 26
+    property real dustStrength: 1
+    property real brightness: 1
+    property int frameRate: 30
+    // Minutes for the camera to circle the barycentre once at speed 1. 0 holds it still.
+    property real cameraOrbitMinutes: 20
+    // Draw one picture across the whole desktop instead of one per screen
+    property bool span: false
+    // The full picture's rectangle in this item's coordinates (empty = this item)
+    property rect canvas: Qt.rect(0, 0, 0, 0)
+    // Set a fixed elapsed time for reproducible renders. Negative means live.
+    property real sampleTime: -1
+    // Preview only: frame one galaxy (0-15) at this magnification. -1 is the normal view.
+    property int focusGalaxy: -1
+    property real focusZoom: 4
+    // Live values, which follow whichever screen's settings changed last
+    readonly property alias simulation: sim
+    readonly property rect effectiveCanvas: canvas.width > 0 && canvas.height > 0 ? canvas : Qt.rect(0, 0, width, height)
+
+    // Background sky, drawn along the same camera the simulation projects with
+    ShaderEffect {
+        anchors.fill: parent
+        blending: false
+        property vector2d resolution: Qt.vector2d(width, height)
+        property real brightness: root.brightness
+        property real focal: sim.focalLength
+        property matrix4x4 camBasis: sim.cameraBasis
+        property rect canvas: root.effectiveCanvas
+        fragmentShader: Qt.resolvedUrl("sky.frag.qsb")
+    }
+
+    GalaxySimulation {
+        id: sim
+        anchors.fill: parent
+        running: root.running
+        speed: root.speed
+        pulseSeconds: root.pulseSeconds
+        dustStrength: root.dustStrength
+        brightness: root.brightness
+        frameRate: root.frameRate
+        cameraOrbitMinutes: root.cameraOrbitMinutes
+        span: root.span
+        canvas: root.effectiveCanvas
+        focusGalaxy: root.focusGalaxy
+        focusZoom: root.focusZoom
+        sampleTime: root.sampleTime
+    }
+}

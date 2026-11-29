@@ -1,0 +1,56 @@
+// SPDX-License-Identifier: MIT
+import QtQuick
+import QtQuick.Controls as C
+import QtQuick.Layouts
+import org.kde.kirigami as Kirigami
+
+Kirigami.FormLayout {
+    id: root
+    // Speed multiplier 0..4. The slider is quadratic in it, so the default (1x)
+    // sits in the middle and the slow end has fine control.
+    property real cfg_SimulationSpeed: 1
+    property alias cfg_PulseSeconds: pulse.value
+    property alias cfg_DustStrength: dust.value
+    property alias cfg_Brightness: light.value
+    property alias cfg_FrameRate: fps.value
+    property alias cfg_CameraOrbitMinutes: camera.value
+    property alias cfg_PauseWhenCovered: pause.checked
+    property alias cfg_SpanScreens: span.checked
+    RowLayout {
+        Kirigami.FormData.label: i18n("Simulation speed:")
+        C.Slider {
+            id: speed
+            from: 0; to: 1
+            value: Math.sqrt(Math.max(0, root.cfg_SimulationSpeed) / 4)
+            onMoved: root.cfg_SimulationSpeed = Math.round(4 * value * value * 100) / 100
+        }
+        C.Label { text: root.cfg_SimulationSpeed <= 0 ? i18n("stopped") : Math.round(root.cfg_SimulationSpeed * 100) + "%" }
+    }
+    RowLayout {
+        Kirigami.FormData.label: i18n("Dust pulse:")
+        C.Slider { id: pulse; from: 10; to: 60; stepSize: 1 }
+        C.Label { text: Math.round(pulse.value) + i18n(" seconds") }
+    }
+    RowLayout {
+        Kirigami.FormData.label: i18n("Pulse strength:")
+        C.Slider { id: dust; from: 0; to: 2; stepSize: .1 }
+        C.Label { text: Math.round(dust.value * 100) + "%" }
+    }
+    RowLayout {
+        Kirigami.FormData.label: i18n("Brightness:")
+        C.Slider { id: light; from: .3; to: 1.8; stepSize: .05 }
+        C.Label { text: Math.round(light.value * 100) + "%" }
+    }
+    RowLayout {
+        Kirigami.FormData.label: i18n("Camera orbit:")
+        C.Slider { id: camera; from: 0; to: 60; stepSize: 1 }
+        C.Label { text: camera.value < 1 ? i18n("fixed") : Math.round(camera.value) + i18n(" minutes") }
+    }
+    C.SpinBox { id: fps; Kirigami.FormData.label: i18n("Frames per second:"); from: 15; to: 60; stepSize: 15 }
+    C.CheckBox {
+        id: span
+        Kirigami.FormData.label: i18n("Multiple screens:")
+        text: i18n("Span one picture across all screens")
+    }
+    C.CheckBox { id: pause; text: i18n("Pause while a maximized or fullscreen window covers this screen") }
+}

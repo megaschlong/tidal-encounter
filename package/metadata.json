@@ -1,0 +1,17 @@
+{
+  "KPackageStructure": "Plasma/Wallpaper",
+  "KPlugin": {
+    "Id": "org.saxon.galaxy",
+    "Name": "Tidal Encounter",
+    "Description": "Real-time 3D gravitational simulation of sixteen galaxies: a wobbling central pair exchanging stars, and fourteen satellites on plunging orbits around them, seen from an orbiting camera",
+    "Icon": "applications-science",
+    "License": "MIT AND Apache-2.0",
+    "Version": "5.0.1",
+    "Authors": [
+      {
+        "Name": "Saxon"
+      }
+    ]
+  },
+  "X-KDE-ParentApp": "org.kde.plasmashell"
+}
