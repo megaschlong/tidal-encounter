@@ -54,3 +54,7 @@ tools/release.sh
 It compiles the plugin in a Docker container against Ubuntu 24.04 (glibc 2.39, the base of KDE neon) and Qt 6.6, the oldest Qt that Plasma 6 runs on, regenerates the shaders with that Qt's `qsb` so older Qt versions can read them, and writes `artifacts/tidal-encounter-<version>.zip` with `metadata.json`, `LICENSE` and `contents/` at its root. It ends by listing what the plugin needs from the system. The result loads on any x86-64 Plasma 6 desktop with Qt 6.6 or later and PipeWire. To publish, add a product on store.kde.org in the Plasma 6 wallpaper plugins category and upload the zip. For an update, raise `Version` in `package/metadata.json`, rebuild, and upload the new zip to the same product. KPackage skips an install whose version is not newer than the one already there, so every upload needs a new version. Plasma keeps running the plugin it loaded until the user logs out or restarts plasmashell, so say so in the changelog, and keep new QML working with the previous plugin where you can. The store description should mention that the wallpaper is for x86-64 only and needs PipeWire, and give the source repository's address.
 
 To apply it to every desktop: `qdbus6 org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell.evaluateScript "$(cat tools/activate.js)"`. The orbit search (`tools/orbit_search.py`, `tools/orbit_coverage.py`) needs Python 3 and NumPy.
+
+## Credits
+
+Mostly made with Gemini 4 Neon, with a little help from Opus-5.5 and 6.2-Sol.
