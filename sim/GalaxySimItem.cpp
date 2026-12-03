@@ -88,12 +88,21 @@ inline float len3(Vec3 a) { return std::sqrt(a.x * a.x + a.y * a.y + a.z * a.z);
 inline Vec3 sub3(Vec3 a, Vec3 b) { return {a.x - b.x, a.y - b.y, a.z - b.z}; }
 inline float dot3(Vec3 a, Vec3 b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
 
+// How a galaxy answers sound at audio reaction 1. Each radius of the disc shows
+// one frequency of the galaxy's range; these are for a frequency at full level.
+constexpr float kPulseLift      = 0.035f; // stars rise out of the disc plane by this fraction of the disc radius...
+constexpr float kPulseSwell     = 0.020f; // ... move outward by this fraction of their own radius
+constexpr float kPulseGlint     = 0.22f;  // ... and brighten by this fraction
+constexpr float kPulseGlowFlare = 0.18f;  // the nucleus glow brightens with the galaxy's average level
+constexpr float kPulseGlowSwell = 0.04f;  // ... and widens
+constexpr float kPulsePace      = 0.25f;  // the simulation runs this much faster at full loudness
 
 struct SharedSettings {
     bool  initialized = false;
     qreal speed = 1.0;
     qreal cameraOrbitMinutes = 20.0;
     bool  span = false;
+    qreal audioReaction = 1.0;
     std::vector<GalaxySimItem*> items;
 };
 SharedSettings& shared() {
@@ -118,6 +127,9 @@ public:
             const int ms = item->frameIntervalMs();
             interval = interval == 0 ? ms : std::min(interval, ms);
         }
+        // Listen only while something is being drawn that reacts to sound.
+        const SharedSettings& sh = shared();
+        galaxy::AudioPulse::live().configure(sh.audioReaction > 0.0 && !sh.items.empty(), interval != 0);
         if (interval == 0) {
             if (m_timer) m_timer->stop();
             m_running = false;
@@ -140,7 +152,14 @@ private:
         const SharedSettings& sh = shared();
         if (m_clock.isValid()) {
             const float dt = std::min(float(m_clock.restart()) * 0.001f, 0.25f);
-            SimEngine::sharedLive().step(dt, float(sh.speed), float(sh.cameraOrbitMinutes));
+            galaxy::AudioPulse& pulse = galaxy::AudioPulse::live();
+            pulse.update(dt);
+            // Sound quickens the galaxies a little. The camera keeps its own pace,
+            // or the whole view would surge with the music.
+            const float base = float(sh.speed);
+            const float speed = std::min(4.f, base * (1.f + kPulsePace * float(sh.audioReaction) * pulse.level()));
+            const float pace = base > 0.f ? speed / base : 1.f;
+            SimEngine::sharedLive().step(dt, speed, float(sh.cameraOrbitMinutes) * pace);
         } else {
             m_clock.start();
         }
@@ -211,9 +230,10 @@ void GalaxySimItem::componentComplete() {
         sh.speed = m_speed;
         sh.cameraOrbitMinutes = m_cameraOrbitMinutes;
         sh.span = m_span;
+        sh.audioReaction = m_audioReaction;
     } else {
         // Later screens fall in line with the ones already running.
-        adoptShared(sh.speed, sh.cameraOrbitMinutes, sh.span);
+        adoptShared(sh.speed, sh.cameraOrbitMinutes, sh.span, sh.audioReaction);
     }
     FrameDriver::instance().refresh();
 }
@@ -225,13 +245,17 @@ void GalaxySimItem::publishShared() {
     sh.speed = m_speed;
     sh.cameraOrbitMinutes = m_cameraOrbitMinutes;
     sh.span = m_span;
+    sh.audioReaction = m_audioReaction;
     const auto items = sh.items; // adoptShared can re-enter via QML write-back
     for (GalaxySimItem* item : items) {
-        if (item != this) item->adoptShared(sh.speed, sh.cameraOrbitMinutes, sh.span);
+        if (item != this) item->adoptShared(sh.speed, sh.cameraOrbitMinutes, sh.span, sh.audioReaction);
     }
+    FrameDriver::instance().refresh(); // the audio reaction may have been switched on or off
 }
 
-void GalaxySimItem::adoptShared(qreal speed, qreal cameraOrbitMinutes, bool span) {
+void GalaxySimItem::adoptShared(qreal speed, qreal cameraOrbitMinutes, bool span, qreal audioReaction) {
+    const bool audioDiff = !qFuzzyCompare(m_audioReaction + 1.0, audioReaction + 1.0);
+    m_audioReaction = audioReaction;
     const bool speedDiff = !qFuzzyCompare(m_speed + 1.0, speed + 1.0);
     const bool camDiff = !qFuzzyCompare(m_cameraOrbitMinutes + 1.0, cameraOrbitMinutes + 1.0);
     const bool spanDiff = m_span != span;
@@ -245,6 +269,7 @@ void GalaxySimItem::adoptShared(qreal speed, qreal cameraOrbitMinutes, bool span
     if (speedDiff) emit speedChanged();
     if (camDiff) emit cameraOrbitMinutesChanged();
     if (spanDiff) emit spanChanged();
+    if (audioDiff) emit audioReactionChanged();
     update();
 }
 
@@ -255,6 +280,40 @@ void GalaxySimItem::resampleIfFixed() {
     m_localSim->setFocusGalaxy(m_focusGalaxy, float(m_focusZoom));
     m_localSim->advanceToTime(double(m_sampleTime), float(m_speed), float(m_cameraOrbitMinutes));
     refreshCamera();
+}
+
+void GalaxySimItem::setAudioReaction(qreal v) {
+    v = std::clamp(v, 0.0, 2.0);
+    if (qFuzzyCompare(m_audioReaction + 1.0, v + 1.0)) return;
+    m_audioReaction = v;
+    emit audioReactionChanged();
+    publishShared();
+    update();
+}
+
+void GalaxySimItem::setAudioTestBpm(qreal v) {
+    v = std::max(0.0, v);
+    if (qFuzzyCompare(m_audioTestBpm + 1.0, v + 1.0)) return;
+    m_audioTestBpm = v;
+    syncLocalPulse();
+    emit audioTestBpmChanged();
+    update();
+}
+
+// Fixed-time renders cannot listen to anything, so they answer a made-up sound.
+void GalaxySimItem::syncLocalPulse() {
+    if (m_sampleTime < 0.0 || m_audioTestBpm <= 0.0) {
+        m_localPulse.reset();
+        return;
+    }
+    if (!m_localPulse) m_localPulse = std::make_unique<galaxy::AudioPulse>();
+    m_localPulse->synthesize(double(m_sampleTime), double(m_audioTestBpm));
+}
+
+QString GalaxySimItem::audioState() const {
+    return QStringLiteral("audio reaction %1, %2")
+        .arg(m_audioReaction)
+        .arg(QString::fromStdString(galaxy::AudioPulse::live().describe()));
 }
 
 void GalaxySimItem::geometryChange(const QRectF& newGeometry, const QRectF& oldGeometry) {
@@ -359,6 +418,7 @@ void GalaxySimItem::setSampleTime(qreal v) {
         m_localSim->setFocusGalaxy(m_focusGalaxy, float(m_focusZoom));
         m_localSim->advanceToTime(double(m_sampleTime), float(m_speed), float(m_cameraOrbitMinutes));
     }
+    syncLocalPulse();
     refreshCamera();
     emit sampleTimeChanged();
     update();
@@ -400,6 +460,9 @@ struct SpriteCache {
     CameraPose cam;
     float pulsePeriod = 0.f, dustAmp = 0.f, bright = 0.f;
     bool portrait = false;
+    const galaxy::AudioPulse* pulse = nullptr; // null while nothing is pulsing
+    uint64_t pulseSerial = 0;
+    float audio = 0.f;
     std::vector<Sprite> sprites;          // one per particle
     std::vector<int> cloudOrder;          // volumetric particles, back to front
     std::vector<int> starOrder;           // everything else
@@ -413,8 +476,11 @@ inline bool samePose(const CameraPose& a, const CameraPose& b) {
     return std::memcmp(&a, &b, sizeof(CameraPose)) == 0;
 }
 
+// 'pulse' is the sound the galaxies are answering, or null when there is none;
+// 'audio' is the reaction strength.
 void buildSprites(SpriteCache& c, const SimEngine& sim, const CameraPose& cam,
-                  float pulsePeriod, float dustAmp, float bright, bool portrait) {
+                  float pulsePeriod, float dustAmp, float bright, bool portrait,
+                  const galaxy::AudioPulse* pulse, float audio) {
     const auto& pts = sim.particles();
     const GalaxyBody& gold = sim.galaxy(0);
     const GalaxyBody& grey = sim.galaxy(1);
@@ -423,6 +489,24 @@ void buildSprites(SpriteCache& c, const SimEngine& sim, const CameraPose& cam,
     const float pulsePhase = float(std::fmod(sim.animTime() / double(pulsePeriod), 1000.0)) * kTau;
     const int focus = sim.focusGalaxy();
 
+    // The wave each galaxy is showing right now, nucleus outward.
+    constexpr int kProfile = galaxy::AudioPulse::kProfile;
+    float waveLevel[kGalaxies][kProfile];  // how strongly each radius is sounding
+    float waveLift[kGalaxies][kProfile];   // the same about its average, as a height above the disc
+    float waveMean[kGalaxies];
+    float waveScale[kGalaxies];            // distance from the nucleus -> position in the profile
+    if (pulse) {
+        for (int g = 0; g < kGalaxies; ++g) {
+            const float radius = sim.galaxy(g).discRadius;
+            waveMean[g] = pulse->profile(g, waveLevel[g], waveLift[g]) * audio;
+            waveScale[g] = float(kProfile - 1) / (galaxy::AudioPulse::kReach * radius);
+            for (int k = 0; k < kProfile; ++k) {
+                waveLevel[g][k] *= audio;
+                waveLift[g][k] *= audio * kPulseLift * radius;
+            }
+        }
+    }
+
     c.sprites.resize(pts.size());
     c.cloudOrder.clear();
     c.starOrder.clear();
@@ -430,8 +514,30 @@ void buildSprites(SpriteCache& c, const SimEngine& sim, const CameraPose& cam,
 
     for (int i = 0; i < int(pts.size()); ++i) {
         const SimParticle& p = pts[i];
+        // Sound: the star's distance from its nucleus picks a frequency, and
+        // while that frequency sounds the star rises a little out of the disc,
+        // drifts outward and brightens. This is only how the star is drawn; the
+        // physics never feels it.
+        Vec3 pos = p.pos;
+        float beat = 0.f;
+        if (pulse) {
+            const GalaxyBody& home = sim.galaxy(p.home);
+            const Vec3 d = sub3(p.pos, home.pos);
+            const float f = len3(d) * waveScale[p.home];
+            if (f < float(kProfile - 1)) {
+                const int k = int(f);
+                const float t = f - float(k);
+                beat = waveLevel[p.home][k] + (waveLevel[p.home][k + 1] - waveLevel[p.home][k]) * t;
+                const float up = waveLift[p.home][k] + (waveLift[p.home][k + 1] - waveLift[p.home][k]) * t;
+                const float swell = kPulseSwell * beat;
+                pos = {p.pos.x + d.x * swell + home.normal.x * up,
+                       p.pos.y + d.y * swell + home.normal.y * up,
+                       p.pos.z + d.z * swell + home.normal.z * up};
+            }
+        }
+
         // World -> camera space: screen x, screen y, and depth toward the eye
-        Vec3 rel = sub3(p.pos, cam.target);
+        Vec3 rel = sub3(pos, cam.target);
         float depth = dot3(rel, cam.back);
         float eyeDist = zCam - depth;
         float persp = zCam / std::max(0.16f * zCam, eyeDist);
@@ -544,10 +650,20 @@ void buildSprites(SpriteCache& c, const SimEngine& sim, const CameraPose& cam,
             }
         }
 
+        float size = p.size;
+        if (pulse) {
+            if (p.kind == KindCoreGlow) {
+                alpha *= 1.f + kPulseGlowFlare * waveMean[p.home];
+                size *= 1.f + kPulseGlowSwell * waveMean[p.home];
+            } else if (absorb <= 0.1f) {
+                alpha *= 1.f + kPulseGlint * beat; // dark dust moves with the stars but does not light up
+            }
+        }
+
         alpha *= nearFade;
         if (focus >= 0 && p.home != focus) alpha = 0.f; // portrait previews show one galaxy alone
 
-        c.sprites[i] = { sx, sy, p.size * persp * camZoom, r, g, b, alpha, sharp, absorb, dirX, dirY, stretch };
+        c.sprites[i] = { sx, sy, size * persp * camZoom, r, g, b, alpha, sharp, absorb, dirX, dirY, stretch };
         if (isVolumetric(p.kind)) c.scratch.emplace_back(depth, i);
         else c.starOrder.push_back(i);
     }
@@ -623,11 +739,21 @@ QSGNode* GalaxySimItem::updatePaintNode(QSGNode* oldNode, UpdatePaintNodeData*) 
     const float dustAmp = float(m_dustStrength) * 0.14f;
     const float bright = float(m_brightness);
 
+    // The sound to answer: the speakers when live, a made-up one at a fixed time.
+    const float audio = float(m_audioReaction);
+    const galaxy::AudioPulse* pulse = m_sampleTime >= 0.0 ? m_localPulse.get() : &galaxy::AudioPulse::live();
+    if (pulse && (audio <= 0.f || pulse->idle())) pulse = nullptr;
+    const uint64_t pulseSerial = pulse ? pulse->serial() : 0;
+
     // Project once per frame; the other screens reuse it.
     SpriteCache& c = spriteCache();
     if (!c.valid || c.engineId != sim.id() || c.serial != sim.serial() || !samePose(c.cam, cam)
-        || c.pulsePeriod != pulsePeriod || c.dustAmp != dustAmp || c.bright != bright || c.portrait != portrait) {
-        buildSprites(c, sim, cam, pulsePeriod, dustAmp, bright, portrait);
+        || c.pulsePeriod != pulsePeriod || c.dustAmp != dustAmp || c.bright != bright || c.portrait != portrait
+        || c.pulse != pulse || c.pulseSerial != pulseSerial || (pulse && c.audio != audio)) {
+        buildSprites(c, sim, cam, pulsePeriod, dustAmp, bright, portrait, pulse, audio);
+        c.pulse = pulse;
+        c.pulseSerial = pulseSerial;
+        c.audio = audio;
         c.valid = true;
         c.engineId = sim.id();
         c.serial = sim.serial();

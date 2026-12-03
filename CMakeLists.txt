@@ -1,9 +1,11 @@
 cmake_minimum_required(VERSION 3.22)
-project(quiet-galaxy VERSION 5.0.1 LANGUAGES CXX)
+project(quiet-galaxy VERSION 5.2.0 LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_AUTOMOC ON)
 
 find_package(Qt6 REQUIRED COMPONENTS Quick Qml ShaderTools)
+find_package(PkgConfig REQUIRED)
+pkg_check_modules(PIPEWIRE REQUIRED IMPORTED_TARGET libpipewire-0.3)
 
 # Compile sky fragment shader into the Plasma wallpaper package
 set(sky_qsb "${CMAKE_CURRENT_SOURCE_DIR}/package/contents/ui/sky.frag.qsb")
@@ -32,24 +34,30 @@ add_library(galaxysimplugin SHARED
     sim/SimEngine.cpp
     sim/Satellites.cpp
     sim/VecMath.h
+    sim/AudioCapture.h
+    sim/AudioCapture.cpp
+    sim/AudioPulse.h
+    sim/AudioPulse.cpp
     sim/GalaxySimItem.h
     sim/GalaxySimItem.cpp
     sim/Plugin.cpp
 )
 target_compile_options(galaxysimplugin PRIVATE -O3)
-target_link_libraries(galaxysimplugin PRIVATE Qt6::Quick Qt6::Qml)
+target_link_libraries(galaxysimplugin PRIVATE Qt6::Quick Qt6::Qml PkgConfig::PIPEWIRE)
 qt_add_resources(galaxysimplugin "galaxysim_shaders"
     PREFIX "/galaxysim"
     BASE "${CMAKE_CURRENT_BINARY_DIR}/qsb"
     FILES "${pvert_qsb}" "${pfrag_qsb}"
 )
 
-# Install plugin + qmldir to user QML import path so plasmashell loads it natively
-set(qml_plugin_dir "$ENV{HOME}/.local/lib64/qml/org/saxon/galaxy")
+# Put the plugin inside the wallpaper package (contents/ui/sim), where Galaxy.qml
+# imports it by relative path. That way the package is complete on its own and a
+# KDE Store install ("Get New Plugins...") brings the simulation with it.
+set(GALAXY_PLUGIN_DIR "${CMAKE_CURRENT_SOURCE_DIR}/package/contents/ui/sim")
 add_custom_command(TARGET galaxysimplugin POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E make_directory "${qml_plugin_dir}"
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:galaxysimplugin>" "${qml_plugin_dir}/"
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_CURRENT_SOURCE_DIR}/sim/qmldir" "${qml_plugin_dir}/qmldir"
+    COMMAND ${CMAKE_COMMAND} -E make_directory "${GALAXY_PLUGIN_DIR}"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:galaxysimplugin>" "${GALAXY_PLUGIN_DIR}/"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_CURRENT_SOURCE_DIR}/sim/qmldir" "${GALAXY_PLUGIN_DIR}/qmldir"
 )
 
 # Standalone preview/capture tool

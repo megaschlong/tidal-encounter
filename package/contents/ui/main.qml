@@ -40,12 +40,13 @@ WallpaperItem {
         frameRate: root.configuration.FrameRate
         cameraOrbitMinutes: root.configuration.CameraOrbitMinutes
         span: root.configuration.SpanScreens
+        audioReaction: root.configuration.AudioReaction
         // Use the live value so every screen switches together
         canvas: visuals.simulation.span ? root.desktopCanvas : Qt.rect(0, 0, 0, 0)
     }
 
-    // All screens show one shared simulation, so speed, camera orbit and spanning
-    // are kept the same everywhere: when another screen's settings change, copy
+    // All screens show one shared simulation, so speed, camera orbit, spanning and
+    // the audio reaction are kept the same everywhere: when another screen's settings change, copy
     // the new values into this screen's config too.
     function saveShared(key, value) {
         if (root.configuration[key] !== value) root.configuration[key] = value;
@@ -64,11 +65,17 @@ WallpaperItem {
         function onSpanChanged() {
             root.saveShared("SpanScreens", target.span);
         }
+        function onAudioReactionChanged() {
+            root.saveShared("AudioReaction", target.audioReaction);
+        }
     }
 
     Timer {
         interval: 2500
         running: root.configuration.SnapshotPath !== ""
-        onTriggered: visuals.grabToImage(result => result.saveToFile(root.configuration.SnapshotPath))
+        onTriggered: {
+            console.log("Tidal Encounter:", visuals.simulation.audioState());
+            visuals.grabToImage(result => result.saveToFile(root.configuration.SnapshotPath));
+        }
     }
 }

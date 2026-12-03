@@ -6,6 +6,7 @@
 #include <QMatrix4x4>
 #include <memory>
 #include "SimEngine.h"
+#include "AudioPulse.h"
 
 class GalaxySimItem : public QQuickItem {
     Q_OBJECT
@@ -29,6 +30,14 @@ class GalaxySimItem : public QQuickItem {
     Q_PROPERTY(QRectF canvas READ canvas WRITE setCanvas NOTIFY canvasChanged)
     // World-space screen axes of the camera (columns: right, down, back) and its
     // focal length in scene units, so the sky behind the particles shares the view.
+    // How strongly the galaxies pulse to the sound the computer is playing: 0 is
+    // off (and nothing listens), 1 is the default, 2 is twice as strong. Shared
+    // by every screen.
+    Q_PROPERTY(qreal audioReaction READ audioReaction WRITE setAudioReaction NOTIFY audioReactionChanged)
+    // Preview only: with a fixed sampleTime, answer a made-up moving spectrum
+    // instead of listening. The value sets how fast it moves (120 is a normal
+    // pace, 0 = no sound).
+    Q_PROPERTY(qreal audioTestBpm READ audioTestBpm WRITE setAudioTestBpm NOTIFY audioTestBpmChanged)
     // Preview only: frame one galaxy from close up (0-15, see SimEngine::galaxyName; -1 = off).
     Q_PROPERTY(int focusGalaxy READ focusGalaxy WRITE setFocusGalaxy NOTIFY focusGalaxyChanged)
     Q_PROPERTY(qreal focusZoom READ focusZoom WRITE setFocusZoom NOTIFY focusGalaxyChanged)
@@ -74,6 +83,13 @@ public:
     qreal focusZoom() const { return m_focusZoom; }
     void setFocusZoom(qreal v);
 
+    qreal audioReaction() const { return m_audioReaction; }
+    void setAudioReaction(qreal v);
+    qreal audioTestBpm() const { return m_audioTestBpm; }
+    void setAudioTestBpm(qreal v);
+    // One line on what the wallpaper is hearing, for the self-check snapshot.
+    Q_INVOKABLE QString audioState() const;
+
     // True while this screen wants the shared simulation stepped and redrawn.
     bool wantsFrames() const;
     int frameIntervalMs() const;
@@ -96,6 +112,8 @@ signals:
     void cameraOrbitMinutesChanged();
     void cameraChanged();
     void focusGalaxyChanged();
+    void audioReactionChanged();
+    void audioTestBpmChanged();
 
 protected:
     QSGNode* updatePaintNode(QSGNode* oldNode, UpdatePaintNodeData*) override;
@@ -108,12 +126,13 @@ private:
     SimEngine& activeEngine();
 
     // Shared settings: every screen draws the same simulation, so speed, camera
-    // orbit and spanning must agree across screens. Whichever screen's settings
+    // orbit, spanning and the audio reaction must agree across screens. Whichever screen's settings
     // change last wins; the others adopt the values and emit their change
     // signals so QML can write them back to that screen's config.
     void publishShared();
-    void adoptShared(qreal speed, qreal cameraOrbitMinutes, bool span);
+    void adoptShared(qreal speed, qreal cameraOrbitMinutes, bool span, qreal audioReaction);
     void resampleIfFixed();
+    void syncLocalPulse();
 
     bool  m_running = true;
     qreal m_speed = 1.0;
@@ -127,7 +146,10 @@ private:
     qreal m_cameraOrbitMinutes = 20.0;
     int   m_focusGalaxy = -1;
     qreal m_focusZoom = 4.0;
+    qreal m_audioReaction = 1.0;
+    qreal m_audioTestBpm = 0.0;
     CameraPose m_camera;
 
     std::unique_ptr<SimEngine> m_localSim;
+    std::unique_ptr<galaxy::AudioPulse> m_localPulse; // made-up sound for fixed-time renders
 };

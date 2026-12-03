@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 import QtQuick
-import org.saxon.galaxy 1.0
+import "sim"
 
 Item {
     id: root
@@ -17,6 +17,10 @@ Item {
     property bool span: false
     // The full picture's rectangle in this item's coordinates (empty = this item)
     property rect canvas: Qt.rect(0, 0, 0, 0)
+    // How strongly the galaxies pulse to the sound being played: 0 is off, 1 the default
+    property real audioReaction: 1
+    // Preview only: at a fixed sampleTime, answer a made-up moving spectrum at this pace
+    property real audioTestBpm: 0
     // Set a fixed elapsed time for reproducible renders. Negative means live.
     property real sampleTime: -1
     // Preview only: frame one galaxy (0-15) at this magnification. -1 is the normal view.
@@ -49,6 +53,8 @@ Item {
         frameRate: root.frameRate
         cameraOrbitMinutes: root.cameraOrbitMinutes
         span: root.span
+        audioReaction: root.audioReaction
+        audioTestBpm: root.audioTestBpm
         canvas: root.effectiveCanvas
         focusGalaxy: root.focusGalaxy
         focusZoom: root.focusZoom

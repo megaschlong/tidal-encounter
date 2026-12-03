@@ -14,6 +14,7 @@ Kirigami.FormLayout {
     property alias cfg_Brightness: light.value
     property alias cfg_FrameRate: fps.value
     property alias cfg_CameraOrbitMinutes: camera.value
+    property alias cfg_AudioReaction: audio.value
     property alias cfg_PauseWhenCovered: pause.checked
     property alias cfg_SpanScreens: span.checked
     RowLayout {
@@ -45,6 +46,11 @@ Kirigami.FormLayout {
         Kirigami.FormData.label: i18n("Camera orbit:")
         C.Slider { id: camera; from: 0; to: 60; stepSize: 1 }
         C.Label { text: camera.value < 1 ? i18n("fixed") : Math.round(camera.value) + i18n(" minutes") }
+    }
+    RowLayout {
+        Kirigami.FormData.label: i18n("Pulse to sound:")
+        C.Slider { id: audio; from: 0; to: 2; stepSize: .1 }
+        C.Label { text: audio.value < .05 ? i18n("off") : Math.round(audio.value * 100) + "%" }
     }
     C.SpinBox { id: fps; Kirigami.FormData.label: i18n("Frames per second:"); from: 15; to: 60; stepSize: 15 }
     C.CheckBox {
