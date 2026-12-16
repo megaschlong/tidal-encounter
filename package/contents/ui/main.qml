@@ -29,6 +29,13 @@ WallpaperItem {
         source: "CoverDetector.qml"
         onLoaded: item.screenGeometry = Qt.binding(() => Qt.rect(Screen.virtualX, Screen.virtualY, Screen.width, Screen.height))
     }
+    // Window nebulae need to know where the windows are
+    Loader {
+        id: windowLoader
+        active: root.configuration.ConfluenceStreams || (root.configuration.WindowNebulae && root.configuration.WindowNebulaStrength > 0)
+        source: "WindowWatcher.qml"
+        onLoaded: item.screenGeometry = Qt.binding(() => Qt.rect(Screen.virtualX, Screen.virtualY, Screen.width, Screen.height))
+    }
     Galaxy {
         id: visuals
         anchors.fill: parent
@@ -41,8 +48,22 @@ WallpaperItem {
         cameraOrbitMinutes: root.configuration.CameraOrbitMinutes
         span: root.configuration.SpanScreens
         audioReaction: root.configuration.AudioReaction
+        windowNebula: root.configuration.WindowNebulae ? root.configuration.WindowNebulaStrength : 0
+        windows: windowLoader.item ? windowLoader.item.windows : []
         // Use the live value so every screen switches together
         canvas: visuals.simulation.span ? root.desktopCanvas : Qt.rect(0, 0, 0, 0)
+    }
+
+    Loader {
+        id: confluenceLoader
+        anchors.fill: parent
+        active: root.configuration.ConfluenceStreams
+        source: "ConfluenceWatcher.qml"
+        onLoaded: {
+            item.outputName = Qt.binding(() => root.Screen.name);
+            item.windows = Qt.binding(() => windowLoader.item ? windowLoader.item.windows : []);
+            item.paused = Qt.binding(() => root.covered);
+        }
     }
 
     // All screens show one shared simulation, so speed, camera orbit, spanning and

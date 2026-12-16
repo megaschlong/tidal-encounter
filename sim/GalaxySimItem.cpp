@@ -77,6 +77,8 @@ public:
 struct SimRootNode : public QSGNode {
     QSGGeometryNode* dustNode = nullptr;
     QSGGeometryNode* starNode = nullptr;
+    QSGGeometryNode* nebulaNode = nullptr; // window nebulae, only while there are some
+    float nebulaW = 0.f, nebulaH = 0.f;
 };
 
 inline float clampf(float v, float lo, float hi) { return std::max(lo, std::min(hi, v)); }
@@ -96,6 +98,8 @@ constexpr float kPulseGlint     = 0.22f;  // ... and brighten by this fraction
 constexpr float kPulseGlowFlare = 0.18f;  // the nucleus glow brightens with the galaxy's average level
 constexpr float kPulseGlowSwell = 0.04f;  // ... and widens
 constexpr float kPulsePace      = 0.25f;  // the simulation runs this much faster at full loudness
+constexpr float kNebulaGlow     = 0.18f;  // window nebulae brighten by this much at full loudness...
+constexpr float kNebulaSwell    = 0.06f;  // ... and reach this much further
 
 struct SharedSettings {
     bool  initialized = false;
@@ -291,6 +295,26 @@ void GalaxySimItem::setAudioReaction(qreal v) {
     update();
 }
 
+void GalaxySimItem::setWindows(const QVariantList& v) {
+    if (v == m_windowList) return;
+    m_windowList = v;
+    m_windows = nebula::parse(v);
+    m_windowsDirty = true;
+    emit windowsChanged();
+    // Redraw now in case the scene is stopped (speed 0); while it is paused
+    // because a window covers the screen there is nothing to see.
+    if (m_windowNebula > 0.0 && m_running) update();
+}
+
+void GalaxySimItem::setWindowNebula(qreal v) {
+    v = std::clamp(v, 0.0, 2.0);
+    if (qFuzzyCompare(m_windowNebula + 1.0, v + 1.0)) return;
+    m_windowNebula = v;
+    m_windowsDirty = true;
+    emit windowNebulaChanged();
+    update();
+}
+
 void GalaxySimItem::setAudioTestBpm(qreal v) {
     v = std::max(0.0, v);
     if (qFuzzyCompare(m_audioTestBpm + 1.0, v + 1.0)) return;
@@ -377,6 +401,7 @@ void GalaxySimItem::setRunning(bool v) {
     if (m_running == v) return;
     m_running = v;
     updateTimerState();
+    if (m_running && m_windowsDirty) update(); // windows moved while it was paused
     emit runningChanged();
 }
 
@@ -797,6 +822,28 @@ QSGNode* GalaxySimItem::updatePaintNode(QSGNode* oldNode, UpdatePaintNodeData*) 
     };
     fill(root->dustNode, c.cloudOrder);
     fill(root->starNode, c.starOrder);
+
+    // Window nebulae, in front of the galaxies. Drift follows the simulation's
+    // clock, so it stops with it; the sound brightens it a little.
+    if (m_windowNebula > 0.0 && !m_windows.empty()) {
+        const float level = pulse ? audio * pulse->level() : 0.f;
+        nebula::Frame frame;
+        frame.time = sim.animTime();
+        frame.glow = float(m_windowNebula) * bright * (1.f + kNebulaGlow * level);
+        frame.dust = std::min(1.5f, float(m_windowNebula));
+        frame.swell = kNebulaSwell * level;
+        const bool changed = m_windowsDirty || root->nebulaW != W || root->nebulaH != H;
+        QSGGeometryNode* node = nebula::update(root->nebulaNode, window(), m_windows, W, H, changed, frame);
+        if (node && !root->nebulaNode) root->appendChildNode(node);
+        root->nebulaNode = node; // null: nothing to draw, and the old node is gone
+    } else if (root->nebulaNode) {
+        root->removeChildNode(root->nebulaNode);
+        delete root->nebulaNode;
+        root->nebulaNode = nullptr;
+    }
+    m_windowsDirty = false;
+    root->nebulaW = W;
+    root->nebulaH = H;
 
     return root;
 }

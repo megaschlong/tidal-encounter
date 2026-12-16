@@ -23,6 +23,11 @@ Item {
     property real audioTestBpm: 0
     // Set a fixed elapsed time for reproducible renders. Negative means live.
     property real sampleTime: -1
+    // Window nebulae: the windows in front of this screen ([{x, y, width, height,
+    // active, stack, id}] in this item's pixels) and how strongly to draw the gas
+    // around their top corners (0 is off, 1 the default)
+    property var windows: []
+    property real windowNebula: 0
     // Preview only: frame one galaxy (0-15) at this magnification. -1 is the normal view.
     property int focusGalaxy: -1
     property real focusZoom: 4
@@ -59,5 +64,20 @@ Item {
         focusGalaxy: root.focusGalaxy
         focusZoom: root.focusZoom
         sampleTime: root.sampleTime
+    }
+    // Bound this way, not as plain properties above, so this file still loads
+    // with a plugin from before 5.3 (Plasma keeps the plugin it loaded until it
+    // restarts); that plugin just draws no nebulae.
+    Binding {
+        target: sim
+        property: "windowNebula"
+        value: root.windowNebula
+        when: sim.windowNebula !== undefined
+    }
+    Binding {
+        target: sim
+        property: "windows"
+        value: root.windowNebula > 0 ? root.windows : []
+        when: sim.windows !== undefined
     }
 }

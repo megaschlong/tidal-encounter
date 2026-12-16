@@ -5,3 +5,6 @@ package/contents/ui/sky.frag.qsb
 __pycache__/
 # the simulation plugin, copied in by the build
 package/contents/ui/sim/
+
+/build-*/
+/build-*.log

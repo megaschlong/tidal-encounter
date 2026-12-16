@@ -17,6 +17,9 @@ Kirigami.FormLayout {
     property alias cfg_AudioReaction: audio.value
     property alias cfg_PauseWhenCovered: pause.checked
     property alias cfg_SpanScreens: span.checked
+    property alias cfg_ConfluenceStreams: confluenceStreams.checked
+    property alias cfg_WindowNebulae: nebulae.checked
+    property alias cfg_WindowNebulaStrength: nebulaStrength.value
     RowLayout {
         Kirigami.FormData.label: i18n("Simulation speed:")
         C.Slider {
@@ -51,6 +54,22 @@ Kirigami.FormLayout {
         Kirigami.FormData.label: i18n("Pulse to sound:")
         C.Slider { id: audio; from: 0; to: 2; stepSize: .1 }
         C.Label { text: audio.value < .05 ? i18n("off") : Math.round(audio.value * 100) + "%" }
+    }
+    C.CheckBox {
+        id: confluenceStreams
+        Kirigami.FormData.label: i18n("Confluence:")
+        text: i18n("Connect the taskbar and window nebulae")
+    }
+    C.CheckBox {
+        id: nebulae
+        Kirigami.FormData.label: i18n("Window nebulae:")
+        text: i18n("Glowing gas around the top corners of windows")
+    }
+    RowLayout {
+        Kirigami.FormData.label: i18n("Nebula strength:")
+        enabled: nebulae.checked
+        C.Slider { id: nebulaStrength; from: .1; to: 2; stepSize: .05 }
+        C.Label { text: Math.round(nebulaStrength.value * 100) + "%" }
     }
     C.SpinBox { id: fps; Kirigami.FormData.label: i18n("Frames per second:"); from: 15; to: 60; stepSize: 15 }
     C.CheckBox {

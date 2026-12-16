@@ -10,6 +10,12 @@
     <entry name="CameraOrbitMinutes" type="Double"><default>20</default></entry>
     <entry name="AudioReaction" type="Double"><default>1</default></entry>
     <entry name="SpanScreens" type="Bool"><default>false</default></entry>
+            <entry name="ConfluenceStreams" type="Bool">
+            <label>Enable Confluence ejecta and seam threads</label>
+            <default>false</default>
+        </entry>
+<entry name="WindowNebulae" type="Bool"><default>false</default></entry>
+    <entry name="WindowNebulaStrength" type="Double"><default>1</default></entry>
     <entry name="PauseWhenCovered" type="Bool"><default>true</default></entry>
     <entry name="SnapshotPath" type="String"><default></default></entry>
   </group>

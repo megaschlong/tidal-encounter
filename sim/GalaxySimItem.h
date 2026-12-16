@@ -7,6 +7,7 @@
 #include <memory>
 #include "SimEngine.h"
 #include "AudioPulse.h"
+#include "WindowNebula.h"
 
 class GalaxySimItem : public QQuickItem {
     Q_OBJECT
@@ -41,6 +42,12 @@ class GalaxySimItem : public QQuickItem {
     // Preview only: frame one galaxy from close up (0-15, see SimEngine::galaxyName; -1 = off).
     Q_PROPERTY(int focusGalaxy READ focusGalaxy WRITE setFocusGalaxy NOTIFY focusGalaxyChanged)
     Q_PROPERTY(qreal focusZoom READ focusZoom WRITE setFocusZoom NOTIFY focusGalaxyChanged)
+    // Window nebulae (see WindowNebula.h): the windows in front of this screen,
+    // as a list of maps with x, y, width, height (item pixels, frame geometry),
+    // active, stack (stacking order) and id; and how strongly to draw their gas
+    // (0 is off, 1 the default, 2 twice as bright).
+    Q_PROPERTY(QVariantList windows READ windows WRITE setWindows NOTIFY windowsChanged)
+    Q_PROPERTY(qreal windowNebula READ windowNebula WRITE setWindowNebula NOTIFY windowNebulaChanged)
     Q_PROPERTY(QMatrix4x4 cameraBasis READ cameraBasis NOTIFY cameraChanged)
     Q_PROPERTY(qreal focalLength READ focalLength NOTIFY cameraChanged)
 
@@ -87,6 +94,10 @@ public:
     void setAudioReaction(qreal v);
     qreal audioTestBpm() const { return m_audioTestBpm; }
     void setAudioTestBpm(qreal v);
+    QVariantList windows() const { return m_windowList; }
+    void setWindows(const QVariantList& v);
+    qreal windowNebula() const { return m_windowNebula; }
+    void setWindowNebula(qreal v);
     // One line on what the wallpaper is hearing, for the self-check snapshot.
     Q_INVOKABLE QString audioState() const;
 
@@ -114,6 +125,8 @@ signals:
     void focusGalaxyChanged();
     void audioReactionChanged();
     void audioTestBpmChanged();
+    void windowsChanged();
+    void windowNebulaChanged();
 
 protected:
     QSGNode* updatePaintNode(QSGNode* oldNode, UpdatePaintNodeData*) override;
@@ -149,6 +162,10 @@ private:
     qreal m_audioReaction = 1.0;
     qreal m_audioTestBpm = 0.0;
     CameraPose m_camera;
+    QVariantList m_windowList;
+    std::vector<nebula::Window> m_windows;
+    qreal m_windowNebula = 0.0;
+    bool  m_windowsDirty = true;  // the nebula quads need rebuilding (GUI thread writes, paint reads while it is held)
 
     std::unique_ptr<SimEngine> m_localSim;
     std::unique_ptr<galaxy::AudioPulse> m_localPulse; // made-up sound for fixed-time renders

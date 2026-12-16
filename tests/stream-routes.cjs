@@ -1,0 +1,27 @@
+// SPDX-License-Identifier: MIT
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const vm = require("node:vm");
+const source = fs.readFileSync(new URL("../package/contents/ui/StreamRoutes.js", "file://" + __filename), "utf8");
+const routes = vm.runInNewContext(source.replace(/^\.pragma library$/m, "") + "\n({seams, column})");
+const frame = (x, y, width, height) => ({x, y, width, height});
+const left = frame(30, 70, 760, 959);
+const right = frame(795, 70, 860, 959);
+const panel = {y: 1034};
+const star = {x: 185, w: 10};
+const lanes = routes.seams([left, right], panel.y);
+assert.equal(lanes.length, 1);
+assert.equal(lanes[0].x, 792.5);
+assert.equal(lanes[0].bottom, 1029);
+assert.equal(routes.seams([left, frame(792, 70, 860, 959)], panel.y).length, 0);
+assert.equal(routes.seams([left, frame(870, 70, 860, 959)], panel.y).length, 0);
+const routed = routes.column(star, panel, right, lanes, true);
+assert.equal(routed[0][0], 190);
+assert.equal(routed[0][1], panel.y);
+assert.equal(routed[2][0], lanes[0].x);
+assert.equal(routed.at(-1)[0], right.x);
+assert.equal(routed.at(-1)[1], right.y);
+assert.equal(routes.column(star, panel, right, lanes, false).length, 2);
+assert.equal(routes.column(star, panel, null, [], true).length, 0);
+assert.equal(routes.column(star, panel, right, [], true)[2][0], right.x - 8);
+console.log("Stream route fixtures passed");
