@@ -8,7 +8,7 @@ struct Vec3 {
 };
 
 constexpr int kMainGalaxies = 2;   // the golden primary and its white companion
-constexpr int kSatellites   = 14;  // lighter galaxies on eccentric orbits around the pair
+constexpr int kSatellites   = 16;  // lighter galaxies on eccentric orbits around the pair (one rides another)
 constexpr int kGalaxies     = kMainGalaxies + kSatellites;
 constexpr int kMainGlows    = 12;  // nucleus glow layers of the main pair (6 each)
 
@@ -74,8 +74,11 @@ struct SimParticle {
     uint8_t kind;
     uint8_t home;      // index of the galaxy it belongs to (0 = Gold, 1 = Grey, 2+ = satellites)
     uint8_t pop = 0;   // satellites: which stellar population of the host it was born into
-    int8_t  lobe;      // -1 or +1 for bipolar ejecta/jet
+    int8_t  lobe;      // -1 or +1 for bipolar ejecta/jet; kLobeDebris for a satellite's shell debris
 };
+
+// Satellite stars and clouds that are debris of a swallowed dwarf (Fornax A's shells).
+constexpr int8_t kLobeDebris = 2;
 
 class SimEngine {
 public:

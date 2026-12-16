@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 //
-// The fourteen satellite galaxies.
+// The sixteen satellite galaxies.
 //
 // They are light test bodies: each one, and every star in it, feels the combined
 // mass of the central pair (a softened point mass at the barycentre) plus the
@@ -12,6 +12,9 @@
 // Their potentials are deliberately shallow-cored, so they rotate almost like
 // solid bodies. Bars, arms, rings and clumps are then made of real orbiting stars
 // and survive for many rotations; stars are reborn on the pattern as they age.
+//
+// One satellite, the ringed companion, rides another: it orbits Fornax A, and it
+// and its stars feel Fornax A's gravity as well as the central mass.
 #include "SimEngine.h"
 #include "VecMath.h"
 #include <cstdio>
@@ -22,7 +25,7 @@ namespace {
 constexpr float kCentralMass = 3.0f;  // golden primary (2.0) + white companion (1.0)
 constexpr float kCentralSoft = 0.40f; // roughly the size of the pair's own orbit
 
-enum PopKind : uint8_t { PopDisc, PopArm, PopBar, PopSpheroid, PopRing, PopPolarRing, PopClump, PopPlume };
+enum PopKind : uint8_t { PopDisc, PopArm, PopBar, PopSpheroid, PopRing, PopPolarRing, PopClump, PopPlume, PopShell };
 enum PopLook : uint8_t { LookStar, LookKnot, LookGas, LookDust };
 
 // One stellar or gas population of a satellite: where its members are born, how
@@ -35,13 +38,20 @@ struct PopSpec {
     float scale = 0.f;            // disc: exponential scale length (0 = uniform); arm: width;
                                   // spheroid: orbit-plane scatter; clump: size; plume: launch speed
     float thick = 0.004f;         // thickness out of the plane
-    int   n = 1;                  // number of arms or clumps
+    int   n = 1;                  // number of arms or clumps; shell debris: which swallowed dwarf
     float phase = 0.f;            // arm/bar angle offset from the pattern
     Vec3  colA{1, 1, 1}, colB{1, 1, 1}; // inner -> outer colour
     float alpha = 1.f;            // brightness scale
     float size = 1.f;             // sprite size scale
     float lifeMin = 10.f, lifeMax = 16.f; // sim-seconds before the member is reborn
     float fadeIn = 0.08f, fadeOut = 0.85f;
+    // Shell debris only: a dwarf galaxy is let go at rest-ish at releaseR from the
+    // nucleus, falls in and is torn apart; a new one arrives every 'epoch' sim-seconds.
+    float epoch = 0.f;
+    float releaseR = 0.f, releaseSize = 0.f; // where, and its half-length along the line of fall
+    float sigma = 0.f;            // its stars' random speeds, as a fraction of the circular speed there
+    float spin = 0.f;             // its sideways speed, likewise (0 = straight in: shells; more: loops)
+    float cone = 0.f;             // its width across the line of fall, in radians as seen from the nucleus
 };
 
 struct GlowSpec {
@@ -73,6 +83,7 @@ struct SatSpec {
     float torque;      // how strongly the central tide tips the spin axis
     std::vector<GlowSpec> glows;
     std::vector<PopSpec> pops;
+    int   parent = -1;  // satellite index this one orbits (-1 = only the central mass)
 };
 
 // ---- population builders -------------------------------------------------------
@@ -119,6 +130,14 @@ PopSpec plume(int count, float speed, Vec3 a, Vec3 b, float alpha = 1.f) {
     PopSpec p; p.kind = PopPlume; p.look = LookGas; p.count = count; p.scale = speed;
     p.colA = a; p.colB = b; p.alpha = alpha; p.size = 0.6f;
     p.lifeMin = 0.9f; p.lifeMax = 1.7f; p.fadeIn = 0.1f; p.fadeOut = 0.35f;
+    return p;
+}
+// Debris of swallowed dwarf galaxies (see spawnSat). 'stream' picks the dwarf, so
+// populations with the same stream are the stars and the gas of one dwarf.
+PopSpec shells(int count, int stream, float releaseR, float releaseSize, float cone, float sigma, float spin,
+               float epoch, Vec3 a, Vec3 b, float alpha = 1.f) {
+    PopSpec p; p.kind = PopShell; p.cone = cone; p.count = count; p.n = stream; p.releaseR = releaseR; p.releaseSize = releaseSize;
+    p.sigma = sigma; p.spin = spin; p.epoch = epoch; p.colA = a; p.colB = b; p.alpha = alpha;
     return p;
 }
 PopSpec as(PopSpec p, PopLook look, float size = 1.f) { p.look = look; p.size = size; return p; }
@@ -343,6 +362,56 @@ std::vector<SatSpec> buildSpecs() {
         };
         v.push_back(s);
     }
+    // 15. Fornax A (after NGC 1316): a giant merger remnant. A smooth, slightly flattened
+    // cream body sits in a huge pale halo of shells and loops. Those are not drawn: they
+    // are the stars of dwarf galaxies it keeps swallowing. Each dwarf falls in from far
+    // out and is torn apart in the core; its stars then swing back out and stall at
+    // their apocentres, the more energetic ones farther out and more slowly, so their
+    // turning points pile up into sharp-edged shells on alternate sides of the galaxy,
+    // more of them every time round. Debris that falls in straight makes shells; debris
+    // with some sideways motion makes wide loops. A fresh dwarf arrives every few minutes.
+    {
+        SatSpec s{"Fornax A", 0.15f, 0.30f, 1.0f, 0.30f, 0.85f, 0.2f, 4.f, 0.03f, 0.06f, {0.25f, 0.85f, 0.46f}, 0.f, {}, {}};
+        s.glows = {
+            {0.f, 0.022f, 0.26f, {1.f, 0.95f, 0.84f}}, {0.f, 0.058f, 0.10f, {1.f, 0.91f, 0.78f}},
+            {0.f, 0.130f, 0.065f, {0.95f, 0.90f, 0.84f}}, {0.f, 0.270f, 0.045f, {0.78f, 0.82f, 0.94f}},
+            {0.f, 0.520f, 0.022f, {0.62f, 0.70f, 0.90f}},
+        };
+        const Vec3 cream{1.f, 0.93f, 0.80f}, ivory{0.96f, 0.93f, 0.88f};
+        const Vec3 dwarf{0.86f, 0.90f, 1.f}, silver{0.70f, 0.76f, 0.90f};
+        s.pops = {
+            spheroid(1000, 0.045f, 0.17f, 1.0f, cream, ivory, 0.24f),
+            as(spheroid(450, 0.050f, 0.17f, 1.0f, cream, ivory, 0.06f), LookGas, 2.4f),
+            spheroid(500, 0.070f, 0.24f, 6.f, ivory, silver, 0.35f),
+            as(spheroid(200, 0.080f, 0.26f, 6.f, ivory, silver, 0.6f), LookGas, 4.f),
+            shells(2100, 0, 0.38f, 0.075f, 0.32f, 0.025f, 0.f, 50.f, dwarf, silver, 0.85f),
+            as(shells(700, 0, 0.38f, 0.075f, 0.32f, 0.025f, 0.f, 50.f, dwarf, silver, 0.55f), LookGas, 3.2f),
+            shells(1300, 1, 0.44f, 0.050f, 0.10f, 0.03f, 0.30f, 64.f, dwarf, silver, 0.8f),
+            as(shells(450, 1, 0.44f, 0.050f, 0.10f, 0.03f, 0.30f, 64.f, dwarf, silver, 0.55f), LookGas, 3.2f),
+        };
+        v.push_back(s);
+    }
+    // 16. Ringed companion (after NGC 1317): a small, calm barred spiral circling Fornax A
+    // just outside its body, wound so tightly that its arms close into a bright inner
+    // ring around the bar and a fainter outer ring.
+    {
+        SatSpec s{"Ringed companion", 0.075f, 0.050f, 0.40f, 0.45f, 0.85f, 0.05f, 5.5f, 0.030f, 0.05f, {-0.55f, 0.70f, 0.45f}, 0.6f, {}, {}};
+        s.glows = coreGlow(0.065f, 1.1f, {1.f, 0.95f, 0.84f}, {1.f, 0.88f, 0.70f}, {0.72f, 0.78f, 0.95f});
+        s.pops = {
+            spheroid(300, 0.005f, 0.020f, 1.2f, {1.f, 0.92f, 0.76f}, {1.f, 0.88f, 0.70f}),
+            bar(200, 0.020f, 0.006f, {1.f, 0.90f, 0.72f}, {0.98f, 0.88f, 0.74f}, 0.9f),
+            ring(700, 0.028f, 0.005f, 0.002f, {0.98f, 0.94f, 0.86f}, {0.90f, 0.90f, 0.96f}, 1.35f),
+            as(ring(160, 0.028f, 0.006f, 0.002f, {1.f, 0.92f, 0.80f}, {0.92f, 0.90f, 0.95f}, 1.4f), LookGas, 0.45f),
+            as(ring(14, 0.028f, 0.004f, 0.002f, {1.f, 0.66f, 0.76f}, {1.f, 0.66f, 0.76f}, 0.6f), LookKnot, 0.7f),
+            disc(500, 0.010f, 0.075f, 0.030f, 0.004f, {0.96f, 0.92f, 0.86f}, {0.78f, 0.82f, 0.94f}, 0.6f),
+            as(disc(160, 0.012f, 0.072f, 0.030f, 0.004f, {0.96f, 0.92f, 0.86f}, {0.70f, 0.76f, 0.95f}, 1.2f), LookGas, 0.8f),
+            arms(600, 2, 0.032f, 0.070f, 0.005f, 0.f, {0.88f, 0.90f, 0.98f}, {0.74f, 0.80f, 0.98f}, 1.2f),
+            ring(500, 0.068f, 0.006f, 0.003f, {0.80f, 0.85f, 0.98f}, {0.70f, 0.78f, 0.98f}, 1.1f),
+            as(ring(200, 0.068f, 0.009f, 0.003f, {0.62f, 0.72f, 1.f}, {0.56f, 0.66f, 1.f}, 1.8f), LookGas, 0.5f),
+        };
+        s.parent = 14;
+        v.push_back(s);
+    }
     return v;
 }
 
@@ -370,6 +439,12 @@ const OrbitSpec kOrbits[kSatellites] = {
     {1.629f, 0.481f, +0.040f, 0.165f, 0.773f, 0.340f}, // Polar ring
     {1.348f, 0.583f, -0.076f, 2.410f, 5.774f, 0.102f}, // Rose dwarf
     {2.151f, 0.341f, +0.214f, 0.610f, 4.674f, 0.551f}, // Turquoise barred spiral
+    // Fornax A stays out on the edge of the group: a close pass through the middle
+    // would strip its companion and its outer shells away for good.
+    {2.400f, 1.700f, +0.120f, 1.950f, 3.600f, 0.300f}, // Fornax A
+    // The companion's orbit is about Fornax A instead (distances from it, phase unused);
+    // it runs against Fornax A's own orbit, which keeps it bound through the tide.
+    {0.340f, 0.300f, +2.600f, 0.700f, 0.000f, 0.000f}, // Ringed companion
 };
 
 inline Vec3 centralAcc(Vec3 p) {
@@ -380,9 +455,8 @@ inline float centralPotential(float r) {
     return -kG * kCentralMass / std::sqrt(r * r + kCentralSoft * kCentralSoft);
 }
 
-// Gravity of a satellite on one of its own stars: Plummer spheroid + Miyamoto-Nagai disc.
-inline Vec3 hostAcc(const GalaxyBody& g, Vec3 p) {
-    Vec3 d = p - g.pos;
+// Gravity of a satellite at offset d from its centre: Plummer spheroid + Miyamoto-Nagai disc.
+inline Vec3 hostAccRel(const GalaxyBody& g, Vec3 d) {
     float r2 = lenSq(d);
     float b2 = r2 + g.bulgeScale * g.bulgeScale;
     Vec3 acc = d * (-kG * g.massBulge / (b2 * std::sqrt(b2)));
@@ -396,6 +470,11 @@ inline Vec3 hostAcc(const GalaxyBody& g, Vec3 p) {
         acc += dPerp * f + g.normal * (f * (B / s) * z);
     }
     return acc;
+}
+inline Vec3 hostAcc(const GalaxyBody& g, Vec3 p) { return hostAccRel(g, p - g.pos); }
+// Potential of a satellite's spheroid alone, for setting up orbits about it.
+inline float bulgePotential(const GalaxyBody& g, float r) {
+    return -kG * g.massBulge / std::sqrt(r * r + g.bulgeScale * g.bulgeScale);
 }
 
 inline float hash01(int a, int b) {
@@ -450,8 +529,12 @@ void SimEngine::initSatellites() {
 
         // Orbit about the barycentre, set up at apocentre from the two turning
         // points: they fix the energy and the angular momentum in the central potential.
+        // A satellite that rides another is set up the same way about its parent
+        // (which comes earlier in the list), in the parent's own potential.
         const OrbitSpec& o = kOrbits[i];
-        const float L = std::sqrt(2.f * (centralPotential(o.apo) - centralPotential(o.peri))
+        const GalaxyBody* parent = s.parent >= 0 ? &m_gal[kMainGalaxies + s.parent] : nullptr;
+        auto pot = [&](float r) { return parent ? bulgePotential(*parent, r) : centralPotential(r); };
+        const float L = std::sqrt(2.f * (pot(o.apo) - pot(o.peri))
                                   / (1.f / (o.peri * o.peri) - 1.f / (o.apo * o.apo)));
         const Vec3 ex{std::cos(o.node), 0.f, std::sin(o.node)};
         const Vec3 ez{-std::sin(o.node), 0.f, std::cos(o.node)};
@@ -460,6 +543,15 @@ void SimEngine::initSatellites() {
         const Vec3 b = ex * (-std::sin(o.argApo)) + e2 * std::cos(o.argApo);
         Vec3 pos = a * o.apo;
         Vec3 vel = b * (L / o.apo);
+        if (parent) {
+            g.pos = parent->pos + pos;
+            g.vel = parent->vel + vel;
+            if (debug) {
+                std::fprintf(stderr, "[galaxy] %-24s orbits %s at %.2f-%.2f\n", s.name,
+                             all[s.parent].name, o.peri, o.apo);
+            }
+            continue;
+        }
 
         // Measure the radial period (apocentre to apocentre), then run the orbit
         // forward to its starting phase.
@@ -675,6 +767,57 @@ void SimEngine::spawnSat(SimParticle& p, bool initial) {
         t = hash01(gi + 77, c);
         break;
     }
+    case PopShell: {
+        // Debris of a swallowed dwarf. Dwarfs arrive one per epoch; the clock is
+        // staggered per stream so two streams do not renew together. The dwarf is let
+        // go almost at rest at releaseR, in a direction fixed for that epoch, and each
+        // star's state now is found by following its orbit in this galaxy's own
+        // gravity from the moment of release. From here on the live physics, tide and
+        // all, carries it.
+        const float epochLen = pop.epoch;
+        const float clock = g.clock + epochLen * (0.62f - 0.17f * float(pop.n));
+        const int epochIndex = int(std::floor(clock / epochLen));
+        const float since = clock - float(epochIndex) * epochLen;
+        // A new dwarf takes the place of the last one's debris gradually: the old
+        // stars die off over the first part of the epoch, then are reborn in the new one.
+        const int key = gi * 131 + pop.n * 17;
+        const float u = 2.f * hash01(key, epochIndex) - 1.f;
+        const float phi = kTau * hash01(key + 1, epochIndex);
+        const float sq = std::sqrt(std::max(0.f, 1.f - u * u));
+        const Vec3 axis = normalize(g.basisU * (sq * std::cos(phi)) + g.basisV * (sq * std::sin(phi)) + g.normal * u);
+        Vec3 side = cross(axis, std::fabs(axis.y) < 0.9f ? Vec3{0.f, 1.f, 0.f} : Vec3{1.f, 0.f, 0.f});
+        side = rotateAround(normalize(side), axis, kTau * hash01(key + 2, epochIndex));
+        const float vc = circularSpeed(g, pop.releaseR);
+        // The dwarf is already drawn out along its line of fall, so its stars start
+        // at different depths in the potential: that spread of orbital energy is what
+        // lets the shells separate. Across the line it spans a cone of 'cone' radians.
+        const Vec3 across = cross(axis, side);
+        Vec3 q = axis * (pop.releaseR + pop.releaseSize * randSigned())
+               + (side * gauss() + across * gauss()) * (0.58f * pop.cone * pop.releaseR);
+        // Each star's own random motion is along its own radius: any sideways motion
+        // is angular momentum, which turns its orbit a few degrees on every pass
+        // through the core and fans the shells out after a few wraps.
+        const Vec3 out = normalize(q);
+        Vec3 w = side * (pop.spin * vc) + out * (gauss() * pop.sigma * vc * 0.58f)
+               + Vec3{gauss(), gauss(), gauss()} * (pop.sigma * vc * 0.02f);
+        // Kick-drift like the live step, but coarser: this only places the star.
+        const float h = 0.02f;
+        const int steps = int(since / h);
+        for (int k = 0; k < steps; ++k) {
+            w += hostAccRel(g, q) * h;
+            q += w * h;
+        }
+        const float rest = since - float(steps) * h;
+        w += hostAccRel(g, q) * rest;
+        q += w * rest;
+        rel = q;
+        vel = w;
+        t = since / epochLen;
+        life = (epochLen - since) + 0.22f * epochLen * rand01();
+        p.fadeIn = clampf(1.2f / life, 0.01f, 0.4f);
+        p.fadeOut = clampf(1.f - 2.5f / life, 0.4f, 0.98f);
+        break;
+    }
     case PopPlume: {
         // Gas blown out along the poles
         float sgn = rand01() < 0.5f ? -1.f : 1.f;
@@ -687,13 +830,18 @@ void SimEngine::spawnSat(SimParticle& p, bool initial) {
 
     p.pos = g.pos + rel;
     p.vel = g.vel + vel;
-    p.lobe = 0;
+    p.lobe = pop.kind == PopShell ? kLobeDebris : 0;
     p.seed = rand01();
     p.maxAge = life;
-    p.age = initial ? rand01() * life : 0.f;
+    p.age = (initial && pop.kind != PopShell) ? rand01() * life : 0.f;
     p.minGoldDist = 9.f;
-    p.fadeIn = pop.fadeIn;
-    p.fadeOut = pop.fadeOut;
+    if (pop.kind == PopShell) {
+        // Already in place when the scene starts; otherwise fade in where reborn.
+        if (initial) p.fadeIn = 1e-3f;
+    } else {
+        p.fadeIn = pop.fadeIn;
+        p.fadeOut = pop.fadeOut;
+    }
 
     Vec3 col = mix3(pop.colA, pop.colB, clampf(t + 0.35f * randSigned(), 0.f, 1.f));
     p.r = col.x; p.g = col.y; p.b = col.z;
@@ -734,10 +882,22 @@ void SimEngine::spawnSat(SimParticle& p, bool initial) {
 void SimEngine::stepSatellites(float dt) {
     // Bodies: fall around the barycentre in the central potential. The same
     // kick-then-drift step as their stars, so a galaxy and its stars stay together.
+    // A satellite that rides another also falls toward it; every pull is taken
+    // from where the bodies were before this step.
+    const auto& all = specs();
     float escape2[kGalaxies] = {};
+    int parentOf[kGalaxies];
+    Vec3 bodyAcc[kGalaxies];
+    for (int i = 0; i < kGalaxies; ++i) parentOf[i] = -1;
+    for (int i = kMainGalaxies; i < kGalaxies; ++i) {
+        const int par = all[i - kMainGalaxies].parent;
+        parentOf[i] = par >= 0 ? kMainGalaxies + par : -1;
+        bodyAcc[i] = centralAcc(m_gal[i].pos);
+        if (parentOf[i] >= 0) bodyAcc[i] += hostAcc(m_gal[parentOf[i]], m_gal[i].pos);
+    }
     for (int i = kMainGalaxies; i < kGalaxies; ++i) {
         GalaxyBody& g = m_gal[i];
-        g.vel += centralAcc(g.pos) * dt;
+        g.vel += bodyAcc[i] * dt;
         g.pos += g.vel * dt;
 
         // The central tide pulls on the flattened disc and tips its spin axis a
@@ -776,6 +936,7 @@ void SimEngine::stepSatellites(float dt) {
         }
         const GalaxyBody& g = m_gal[p.home];
         Vec3 acc = hostAcc(g, p.pos) + centralAcc(p.pos);
+        if (parentOf[p.home] >= 0) acc += hostAcc(m_gal[parentOf[p.home]], p.pos);
         p.vel += acc * dt;
         p.pos += p.vel * dt;
         // Stripped far from home: recycle into a newborn

@@ -37,6 +37,8 @@ constexpr Range kRange[kGalaxies] = {
     {1031.f,  3722.f}, // Polar ring
     {3500.f, 12637.f}, // Rose dwarf
     {  89.f,   323.f}, // Turquoise barred spiral
+    {  33.f,   120.f}, // Fornax A
+    {1900.f,  6860.f}, // Ringed companion
 };
 
 // Sixth-octave bands. Summing power over bands that widen with frequency also

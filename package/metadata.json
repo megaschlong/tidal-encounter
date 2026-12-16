@@ -3,10 +3,10 @@
   "KPlugin": {
     "Id": "org.saxon.galaxy",
     "Name": "Tidal Encounter",
-    "Description": "Real-time 3D gravitational simulation of sixteen galaxies: a wobbling central pair exchanging stars, and fourteen satellites on plunging orbits around them, seen from an orbiting camera",
+    "Description": "Real-time 3D gravitational simulation of eighteen galaxies: a wobbling central pair exchanging stars, and sixteen satellites on plunging orbits around them, among them a shell galaxy that keeps swallowing dwarfs, seen from an orbiting camera",
     "Icon": "applications-science",
     "License": "MIT AND Apache-2.0",
-    "Version": "5.4.0",
+    "Version": "5.5.0",
     "Authors": [
       {
         "Name": "Saxon"

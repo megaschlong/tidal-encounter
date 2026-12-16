@@ -673,6 +673,13 @@ void buildSprites(SpriteCache& c, const SimEngine& sim, const CameraPose& cam,
                 float shimmer = 0.86f + 0.14f * std::sin(pulsePhase * 1.4f + p.seed * 47.3f);
                 alpha *= fade * shimmer * bright;
             }
+            if (p.lobe == kLobeDebris) {
+                // Debris on near-radial orbits crowds toward the nucleus (density ~ 1/r^2)
+                // and would pile up into a white ball; in a real shell galaxy that light
+                // is lost in the body's glare, so it shows only outside the body.
+                const GalaxyBody& home = sim.galaxy(p.home);
+                alpha *= smoothstep(0.2f * home.discRadius, 0.75f * home.discRadius, len3(sub3(p.pos, home.pos)));
+            }
         }
 
         float size = p.size;
