@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: MIT
 layout(location=0) in vec2 pos;
 layout(location=1) in vec2 uv;
-layout(location=2) in vec4 color;
-layout(location=3) in vec2 params; // x = sharpness, y = absorb (0 = additive, 1 = premult alpha)
+layout(location=2) in vec4 colorAbsorb; // rgb (UNorm8), a = absorb (UNorm8)
+layout(location=3) in vec2 alphaSharp;  // x = alpha, y = sharpness
 
 layout(location=0) out vec2 vUV;
 layout(location=1) out vec4 vColor;
@@ -16,7 +16,7 @@ layout(std140,binding=0) uniform buf {
 
 void main() {
     vUV = uv;
-    vColor = vec4(color.rgb, color.a * qt_Opacity);
-    vParams = params;
+    vColor = vec4(colorAbsorb.rgb, alphaSharp.x * qt_Opacity);
+    vParams = vec2(alphaSharp.y, colorAbsorb.a);
     gl_Position = qt_Matrix * vec4(pos, 0.0, 1.0);
 }

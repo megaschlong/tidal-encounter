@@ -11,9 +11,12 @@ void main() {
     if (r2 >= 1.0) discard;
     float sharp = vParams.x;
     float absorb = vParams.y;
-    float core = exp(-sharp * r2);
     float halo = exp(-3.0 * r2);
-    float kernel = mix(halo, 0.85 * core + 0.15 * halo, smoothstep(4.2, 8.5, sharp));
+    float kernel = halo;
+    if (sharp > 4.2) {
+        float core = exp(-sharp * r2);
+        kernel = mix(halo, 0.85 * core + 0.15 * halo, smoothstep(4.2, 8.5, sharp));
+    }
     float mask = kernel * (1.0 - smoothstep(0.68, 1.0, r2));
     float a = clamp(mask * vColor.a, 0.0, 1.0);
     // Premultiplied alpha blending (ONE, ONE_MINUS_SRC_ALPHA):

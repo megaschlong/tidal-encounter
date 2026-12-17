@@ -80,23 +80,58 @@ vec2 scenePosition(vec2 uv) {
 
 // One star per populated cell of a longitude/latitude grid. `sky` is in turns,
 // `cells` is cells per turn (even, so the grid closes on itself at +-180 deg),
-// `px` is the size of a screen pixel in turns.
-vec3 stars(vec2 sky, float cosLat, float cells, float amount, float px) {
-    vec2 p = sky*cells;
-    vec2 id = floor(p), f = fract(p) - .5;
+// and `toPix` maps a step in turns
+// to a step in screen pixels.
+// Every star is exactly one pixel: the one whose square contains it.
+// Brightness rank within the populated cells: mostly faint stars and a few
+// bright ones. A one-pixel star cannot show its brightness by size, so the
+// spread is wider than the soft stars had. The soft ones, ranks under `soft`
+// (those shown at under 66% of full brightness), come nine times over: a cell
+// may hold a second, soft star of its own.
+float rankLight(float rank) {
+    float r2 = rank * rank;
+    float r4 = r2 * r2;
+    return mix(.55, 9., r4 * r2 * rank);
+}
+vec3 starColour(vec2 id) { return mix(vec3(.44, .62, 1.), vec3(1., .77, .51), hash(id)); }
+vec3 evalStarCell(vec2 id, vec2 p, float amount, float extra, float soft, mat2 toPixCell) {
+    vec3 sum = vec3(0.);
     float h = hash(id + 12.3);
-    if (h < 1. - amount) return vec3(0.);
-    vec2 offset = vec2(hash(id + 6.), hash(id + 19.))*.68 - .34;
-    // Undo the longitude squeeze so stars stay round away from the equator
-    float d = length((f - offset)*vec2(cosLat, 1.));
-    float radius = mix(.012, .045, pow(h, 12.));
-    // Never let a star shrink below a pixel-sized Gaussian: its light then moves
-    // smoothly across the pixel grid as the sky pans instead of twinkling.
-    float soft = max(radius, .8*px*cells);
-    float point = exp(-d*d/(soft*soft));
-    float halo = exp(-d*d/(radius*radius*9.))*.12;
-    vec3 col = mix(vec3(.44, .62, 1.), vec3(1., .77, .51), hash(id + 30.));
-    return col*(point + halo)*(.25 + pow(h, 8.)*.9);
+    if (h >= 1. - amount) {
+        vec2 offset = vec2(hash(id + 6.), hash(id + 19.))*.68 - .34;
+        vec2 d = toPixCell*(id + .5 + offset - p);
+        if (abs(d.x) < .5 && abs(d.y) < .5)
+            sum += starColour(id + 30.)*rankLight((h - (1. - amount))/amount);
+    }
+    float h2 = hash(id + 47.1);
+    if (h2 < extra) {
+        vec2 offset = vec2(hash(id + 53.), hash(id + 61.))*.68 - .34;
+        vec2 d = toPixCell*(id + .5 + offset - p);
+        if (abs(d.x) < .5 && abs(d.y) < .5)
+            sum += starColour(id + 67.)*rankLight(h2/extra*soft);
+    }
+    return sum;
+}
+vec3 stars(vec2 sky, float cells, float amount, float soft, mat2 toPix, vec2 halfPix) {
+    vec2 p = sky*cells;
+    vec2 id0 = floor(p);
+    vec2 f = p - id0 - .5;
+    vec2 reach = vec2(.34) + halfPix*cells + 1e-3;
+    float extra = 8.*amount*soft; // cells with a second star (under 1 for every layer)
+    mat2 toPixCell = toPix / cells;
+    // On 1440p/4K displays only the pixel's own cell can ever reach it.
+    if (reach.x < .5 && reach.y < .5) {
+        if (abs(f.x) > reach.x || abs(f.y) > reach.y) return vec3(0.);
+        return evalStarCell(id0, p, amount, extra, soft, toPixCell);
+    }
+    vec2 toward = sign(f);
+    vec3 sum = vec3(0.);
+    for (int i = 0; i < 4; ++i) {
+        vec2 id = id0 + toward*vec2(float(i - (i/2)*2), float(i/2));
+        if (any(greaterThan(abs(id + .5 - p), reach))) continue;
+        sum += evalStarCell(id, p, amount, extra, soft, toPixCell);
+    }
+    return sum;
 }
 
 // Far galaxies: one per populated 15-degree cell, each a small spiral or
@@ -109,7 +144,11 @@ vec3 farGalaxies(vec3 dir, float lon, float lat) {
     if (h > .86) return vec3(0.);
 
     vec2 jitter = vec2(hash(id + 3.1), hash(id + 9.7)) - .5;
-    vec2 c = (id + .5 + jitter*.46)*(TAU/cellsPerTurn);
+    vec2 cCell = id + .5 + jitter*.46;
+    vec2 dg = abs(g - cCell);
+    float cosLat = max(sqrt(max(1. - dir.y*dir.y, 0.)), 0.08);
+    if (dg.y > 0.165 || dg.x * cosLat > 0.165) return vec3(0.);
+    vec2 c = cCell*(TAU/cellsPerTurn);
     vec3 gd = vec3(sin(c.x)*cos(c.y), sin(c.y), cos(c.x)*cos(c.y));
     vec3 e1 = normalize(vec3(gd.z, 0., -gd.x));
     vec3 e2 = cross(gd, e1);
@@ -149,15 +188,25 @@ void main() {
 
     float lon = atan(dir.x, dir.z);
     float lat = asin(clamp(dir.y, -1., 1.));
-    float cosLat = max(sqrt(1. - dir.y*dir.y), .05);
     vec2 skyTurns = vec2(lon, lat)/TAU;
-    float px = 1./(sceneScale(canvas.zw)*focal*TAU);
+    // Screen-pixel steps -> sky steps, taken here in uniform control flow. The
+    // longitude jumps a whole turn at +-180 deg; a pixel never spans that much.
+    vec2 sx = dFdx(skyTurns), sy = dFdy(skyTurns);
+    sx.x -= floor(sx.x + .5);
+    sy.x -= floor(sy.x + .5);
+    float det = sx.x*sy.y - sx.y*sy.x;
+    vec2 halfPix = .5*(abs(sx) + abs(sy)); // half a pixel's reach on the sky, in turns
+    mat2 toPix = abs(det) > 1e-14 ? mat2(sy.y, -sx.y, -sy.x, sx.x)/det : mat2(0.);
 
     float haze = fbm3(dir*9.7 + 42.);
     vec3 sky = vec3(.004, .006, .014) + vec3(.018, .020, .038)*pow(haze, 2.);
-    sky += stars(skyTurns, cosLat, 3160., .10, px)*.34;
-    sky += stars(skyTurns + .137, cosLat, 1264., .09, px)*.60;
+    // A dense layer of faint stars: one-pixel stars need more of them to fill the
+    // sky as the old soft ones did.
+    // The fourth number is each layer's soft share (shown under 66% at brightness 1).
+    sky += stars(skyTurns + .419, 6320., .12, .92, toPix, halfPix)*.12;
+    sky += stars(skyTurns, 3160., .10, .77, toPix, halfPix)*.34;
+    sky += stars(skyTurns + .137, 1264., .09, .67, toPix, halfPix)*.60;
     sky += farGalaxies(dir, lon, lat);
-    sky += stars(skyTurns + .291, cosLat, 550., .075, px)*.56;
+    sky += stars(skyTurns + .291, 550., .075, .68, toPix, halfPix)*.56;
     fragColor = vec4(pow(1. - exp(-sky*brightness*1.55), vec3(.89)), 1.)*qt_Opacity;
 }

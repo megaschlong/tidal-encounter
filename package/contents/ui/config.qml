@@ -16,6 +16,7 @@ Kirigami.FormLayout {
     property alias cfg_CameraOrbitMinutes: camera.value
     property alias cfg_AudioReaction: audio.value
     property alias cfg_PauseWhenCovered: pause.checked
+    property alias cfg_PauseDuringGames: pauseGames.checked
     property alias cfg_SpanScreens: span.checked
     property alias cfg_ConfluenceStreams: confluenceStreams.checked
     property alias cfg_WindowNebulae: nebulae.checked
@@ -78,4 +79,5 @@ Kirigami.FormLayout {
         text: i18n("Span one picture across all screens")
     }
     C.CheckBox { id: pause; text: i18n("Pause while a maximized or fullscreen window covers this screen") }
+    C.CheckBox { id: pauseGames; text: i18n("Pause all screens while a 3D-accelerated game is running") }
 }

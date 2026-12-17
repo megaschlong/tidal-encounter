@@ -28,23 +28,29 @@ Item {
     // around their top corners (0 is off, 1 the default)
     property var windows: []
     property real windowNebula: 0
-    // Preview only: frame one galaxy (0-15) at this magnification. -1 is the normal view.
+    // Optional: pause all screens while another process is actively running a 3D game
+    property bool pauseForGames: false
+    // Preview only: frame one galaxy (0-17) at this magnification. -1 is the normal view.
     property int focusGalaxy: -1
     property real focusZoom: 4
     // Live values, which follow whichever screen's settings changed last
     readonly property alias simulation: sim
     readonly property rect effectiveCanvas: canvas.width > 0 && canvas.height > 0 ? canvas : Qt.rect(0, 0, width, height)
 
-    // Background sky, drawn along the same camera the simulation projects with
-    ShaderEffect {
+    // Fallback background sky only when running against an older plugin before plasmashell restarts;
+    // the current plugin renders the fast baked-haze + vertex-pull sky natively inside GalaxySimulation.
+    Loader {
         anchors.fill: parent
-        blending: false
-        property vector2d resolution: Qt.vector2d(width, height)
-        property real brightness: root.brightness
-        property real focal: sim.focalLength
-        property matrix4x4 camBasis: sim.cameraBasis
-        property rect canvas: root.effectiveCanvas
-        fragmentShader: Qt.resolvedUrl("sky.frag.qsb")
+        active: sim.renderLayer === undefined
+        sourceComponent: ShaderEffect {
+            blending: false
+            property vector2d resolution: Qt.vector2d(width, height)
+            property real brightness: root.brightness
+            property real focal: sim.focalLength
+            property matrix4x4 camBasis: sim.cameraBasis
+            property rect canvas: root.effectiveCanvas
+            fragmentShader: Qt.resolvedUrl("sky.frag.qsb")
+        }
     }
 
     GalaxySimulation {
@@ -65,9 +71,8 @@ Item {
         focusZoom: root.focusZoom
         sampleTime: root.sampleTime
     }
-    // Bound this way, not as plain properties above, so this file still loads
-    // with a plugin from before 5.3 (Plasma keeps the plugin it loaded until it
-    // restarts); that plugin just draws no nebulae.
+    // Bound via Binding so this file still loads cleanly against an older plugin
+    // until plasmashell restarts.
     Binding {
         target: sim
         property: "windowNebula"
@@ -79,5 +84,11 @@ Item {
         property: "windows"
         value: root.windowNebula > 0 ? root.windows : []
         when: sim.windows !== undefined
+    }
+    Binding {
+        target: sim
+        property: "pauseForGames"
+        value: root.pauseForGames
+        when: sim.pauseForGames !== undefined
     }
 }

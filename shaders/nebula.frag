@@ -77,22 +77,25 @@ struct Noise {
     float n1, n2, n3;    // clumps, strands, grain (0 .. 1)
 };
 
-// The noise at s pixels from the anchoring corner. The finer layers squeeze
-// several texels into a pixel, so the texture has mipmaps; main() reads it
-// before any discard or branch, where the implicit level is well defined.
-Noise noiseAt(vec2 s, vec2 sd) {
+// The noise at s pixels from the anchoring corner. Uses explicit mip level
+// computed in uniform control flow so discarded pixels and unblended window
+// sides skip unused texture reads completely (5 reads instead of 10 on normal windows).
+Noise noiseAt(vec2 s, vec2 sd, float baseLod) {
     Noise n;
     vec2 uv = s / SCALE + sd;
-    n.q  = texture(noiseTex, uv * 0.45 + driftA.xy).rg - 0.5;
-    n.q2 = texture(noiseTex, uv * 1.7 + 0.5 * n.q + driftA.zw).rg - 0.5;
-    n.n1 = texture(noiseTex, uv + 0.8 * n.q + 0.3 * n.q2 + driftB.xy).b;
-    n.n2 = texture(noiseTex, uv * 3.1 + 1.1 * n.q2 + driftB.zw).g;
-    n.n3 = texture(noiseTex, uv * 5.3 - 0.6 * n.q2 + driftB.yx).r;
+    n.q  = textureLod(noiseTex, uv * 0.45 + driftA.xy, max(baseLod - 1.152, 0.0)).rg - 0.5;
+    n.q2 = textureLod(noiseTex, uv * 1.7 + 0.5 * n.q + driftA.zw, max(baseLod + 0.766, 0.0)).rg - 0.5;
+    n.n1 = textureLod(noiseTex, uv + 0.8 * n.q + 0.3 * n.q2 + driftB.xy, max(baseLod, 0.0)).b;
+    n.n2 = textureLod(noiseTex, uv * 3.1 + 1.1 * n.q2 + driftB.zw, max(baseLod + 1.632, 0.0)).g;
+    n.n3 = textureLod(noiseTex, uv * 5.3 - 0.6 * n.q2 + driftB.yx, max(baseLod + 2.406, 0.0)).r;
     return n;
 }
 
 void main() {
     vec2 p = vLocal;
+    // Uniform-flow screen-space mip level for the 256x256 tileable noise texture.
+    float pxStep = max(length(dFdx(p)), length(dFdy(p)));
+    float baseLod = log2(max(pxStep * (256.0 / SCALE), 1e-4));
     float y = p.y;
     float w = vWin.x;
     bool lit = vWin.y > 0.5;
@@ -108,9 +111,9 @@ void main() {
     float x = min(xl, xr);
     float sideMax = (leftHalf ? vReach.x : vReach.y) * sw;
     float topFree = leftHalf ? vReach.z : vReach.w;
-    // Outside even the largest reach, or under the window itself: nothing to
-    // draw (discarded once the noise is read, see noiseAt)
-    bool outside = x < -sideMax || y < -TOP * sw * topFree - 0.5 || (y > BAR && x > 0.0);
+    // Outside even the largest reach, or under the window itself: discard immediately
+    // before doing button-light math or texture fetches.
+    if (x < -sideMax || y < -TOP * sw * topFree - 0.5 || (y > BAR && x > 0.0)) discard;
 
     // ---- light from the buttons (y = 18 is the button row). Above the bar
     // vertical distance counts for less and less, so the gas rises. Each
@@ -119,6 +122,7 @@ void main() {
     float eL = max(0.0, xl - LEFT), eR = max(0.0, xr - RIGHT);
     float cutL = gL * (1.0 - smoothstep(0.55 * TAIL_L, TAIL_L, eL));
     float cutR = gR * (1.0 - smoothstep(0.55 * TAIL_R, TAIL_R, eR));
+    if (cutL + cutR <= 0.0) discard;
     float a2 = lit ? 225.0 : 150.0;
     float r2 = lit ? 1100.0 : 600.0;
     float FL = 0.0, HL = 0.0, FR = 0.0, HR = 0.0, Fc = 0.0;
@@ -157,15 +161,20 @@ void main() {
     // two meet in the middle of a short bar
     vec2 seed = vec2(fract(vWin.z * 7.31), fract(vWin.z * 3.17));
     float blend = smoothstep(mid - 40.0, mid + 40.0, p.x);
-    Noise na = noiseAt(p, seed);
-    Noise nb = noiseAt(vec2(p.x - w, p.y), seed + 0.5);
-    if (outside || cutL + cutR <= 0.0) discard;
     Noise nz;
-    nz.q = mix(na.q, nb.q, blend);
-    nz.q2 = mix(na.q2, nb.q2, blend);
-    nz.n1 = mix(na.n1, nb.n1, blend);
-    nz.n2 = mix(na.n2, nb.n2, blend);
-    nz.n3 = mix(na.n3, nb.n3, blend);
+    if (blend <= 0.0) {
+        nz = noiseAt(p, seed, baseLod);
+    } else if (blend >= 1.0) {
+        nz = noiseAt(vec2(p.x - w, p.y), seed + 0.5, baseLod);
+    } else {
+        Noise na = noiseAt(p, seed, baseLod);
+        Noise nb = noiseAt(vec2(p.x - w, p.y), seed + 0.5, baseLod);
+        nz.q = mix(na.q, nb.q, blend);
+        nz.q2 = mix(na.q2, nb.q2, blend);
+        nz.n1 = mix(na.n1, nb.n1, blend);
+        nz.n2 = mix(na.n2, nb.n2, blend);
+        nz.n3 = mix(na.n3, nb.n3, blend);
+    }
     vec2 q = nz.q, q2 = nz.q2;
     float n1 = nz.n1, n2 = nz.n2, n3 = nz.n3;
     // Bends the limits to 0.55 .. 1 of their nominal size, on a scale of tens

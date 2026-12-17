@@ -172,7 +172,14 @@ void AudioPulse::transform(const float* wave) {
 void AudioPulse::analyse(float dt, float* band, float& overall, float& bass) {
     std::fill(band, band + kBands, 0.f);
     overall = bass = 0.f;
-    if (!m_capture) return;
+    if (!m_capture || !m_capture->active()) return;
+
+    static const auto edges = [] {
+        std::vector<float> e(kBands + 1);
+        for (int b = 0; b <= kBands; ++b)
+            e[b] = kBandBase * std::pow(2.f, float(b) / kBandsPerOctave);
+        return e;
+    }();
 
     // A click that lands near the edge of the analysis window is almost windowed
     // away. At low frame rates the windows barely overlap, so look at more than
@@ -203,11 +210,8 @@ void AudioPulse::analyse(float dt, float* band, float& overall, float& bass) {
             return sum;
         };
 
-        float edge = kBandBase;
         for (int b = 0; b < kBands; ++b) {
-            const float next = kBandBase * std::pow(2.f, float(b + 1) / kBandsPerOctave);
-            band[b] = std::max(band[b], std::sqrt(power(edge, next)) * norm);
-            edge = next;
+            band[b] = std::max(band[b], std::sqrt(power(edges[b], edges[b + 1])) * norm);
         }
         overall = std::max(overall, std::sqrt(power(30.f, 14000.f)) * norm);
         bass = std::max(bass, std::sqrt(power(30.f, 90.f)) * norm);

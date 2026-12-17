@@ -50,6 +50,7 @@ WallpaperItem {
         audioReaction: root.configuration.AudioReaction
         windowNebula: root.configuration.WindowNebulae ? root.configuration.WindowNebulaStrength : 0
         windows: windowLoader.item ? windowLoader.item.windows : []
+        pauseForGames: root.configuration.PauseDuringGames
         // Use the live value so every screen switches together
         canvas: visuals.simulation.span ? root.desktopCanvas : Qt.rect(0, 0, 0, 0)
     }

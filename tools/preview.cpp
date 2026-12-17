@@ -65,7 +65,9 @@ int main(int argc,char **argv) {
     }
     view.rootObject()->setProperty("sampleTime",p.value("time").toDouble());
     view.rootObject()->setProperty("dustStrength",p.value("dust").toDouble());
-    view.show();
+    // GALAXY_PREVIEW_HIDDEN=1: never map the window; grabWindow() then renders
+    // offscreen, so renders work without a compositor (QT_QPA_PLATFORM=offscreen).
+    if(qEnvironmentVariableIntValue("GALAXY_PREVIEW_HIDDEN")==0) view.show();
     if(p.isSet("record")) {
         auto *timer=new QTimer(&app);
         int *frame=new int(0);
