@@ -22,6 +22,7 @@ struct Params {
     float width = 0.f;
     float height = 0.f;
     float brightness = 1.f;
+    float starCount = 1.f;  // background star count multiplier (0.25-2)
 };
 
 QSGNode* update(QSGNode* oldNode, QQuickWindow* window, const Params& p);

@@ -23,7 +23,8 @@ layout(std140,binding=0) uniform buf {
     //   [softEnd, totalVerts):    grain cloud chunks (36 verts/chunk = 4 primary x 9, chunk at chunkTexBase)
     vec4 counts;        // x = soloEnd, y = softEnd, z = totalVerts, w = starStride
     vec4 texBases;      // x = soloTexBase, y = softTexBase, z = cloudTexBase, w = chunkTexBase
-    vec4 softParams;    // x = softCount (kSoftExtra * keep), y = cloudPad (>= 4096.0), z = 0, w = 0
+    vec4 softParams;    // x = softCount (kSoftExtra * keep * starCount), y = cloudPad (>= 4096.0),
+                        // z = bright lift (share of the ceiling), w = gas stars' bright cut (246/256 by default)
 };
 layout(binding=1) uniform sampler2D dataTex;
 
@@ -130,8 +131,11 @@ void main() {
             unpackU16(t0.b, t0.a) * (screen.y + 1024.0) - 512.0
         );
         float light = unpackLight(t2.r, t2.g);
+        vec4 t3 = fetchTexel(base + 3.0);
         if (sub < 0.5) {
-            emitStar(pos, t1.rgb, t1.a, light);
+            // t3.b set: a lifted bright star's soft stars only (its primary is drawn solo)
+            if (t3.b > 0.5) emitClip();
+            else emitStar(pos, t1.rgb, t1.a, light);
             return;
         }
         // Soft star e = sub - 1 (0 .. softCount-1)
@@ -141,7 +145,6 @@ void main() {
             emitClip();
             return;
         }
-        vec4 t3 = fetchTexel(base + 3.0);
         float reach = 2.0 + t2.a * 255.0;
         vec4 rnd = hash43(vec3(t3.r * 255.0, t3.g * 255.0, e * 13.7 + 1.3));
         float rho = 2.0 + (reach - 2.0) * discRadius(rnd.x);
@@ -184,12 +187,17 @@ void main() {
     float baseLight = unpackLight(t4.b, t4.a);
     float light = baseLight / max(1.0 - q * GRAIN_INV_RANGE, 1e-4);
     if (j + 1.0 >= m) light *= clamp(n - j, 0.0, 1.0);
-    float ceiling = (q >= 246.0 / 256.0) ? t5.r : t3.a;
+    // The top-ranked share is bright (near-white ceiling); ranks picked beyond the
+    // default top 10/256 are also lifted to a bright share of that ceiling.
+    bool picked = q >= softParams.w;
+    float ceiling = picked ? t5.r : t3.a;
+    bool lift = picked && q < 246.0 / 256.0;
 
     float spread = CLUMP_SPREAD;
     vec4 rnd;
     if (sub < 0.5) {
         rnd = hash43(vec3(seedLo, seedHi, j + 1.0));
+        if (lift) light = max(light, softParams.z * ceiling);
     } else {
         float w = softWeight(shownLight(light, ceiling));
         if (w <= 0.0) {

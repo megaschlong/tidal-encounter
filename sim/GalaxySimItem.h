@@ -11,6 +11,15 @@
 #include "AudioPulse.h"
 #include "WindowNebula.h"
 
+// Star look settings (see the softDiscStars etc. properties below).
+struct StarLook {
+    double softDiscs = 0.0, gas = 1.0, count = 1.0, bright = 0.04;
+    bool operator==(const StarLook& o) const {
+        return softDiscs == o.softDiscs && gas == o.gas && count == o.count && bright == o.bright;
+    }
+    bool operator!=(const StarLook& o) const { return !(*this == o); }
+};
+
 class GalaxySimItem : public QQuickItem {
     Q_OBJECT
     Q_PROPERTY(bool running READ running WRITE setRunning NOTIFY runningChanged)
@@ -51,6 +60,17 @@ class GalaxySimItem : public QQuickItem {
     // Optional: pause animation across all screens while another user process is
     // actively running a heavy 3D-accelerated game on the GPU.
     Q_PROPERTY(bool pauseForGames READ pauseForGames WRITE setPauseForGames NOTIFY pauseForGamesChanged)
+    // How the stars are drawn (shared by every screen; the defaults are the
+    // one-pixel look). softDiscStars: share of star particles drawn as the old
+    // soft discs instead of one-pixel stars (0-1, default 0). gasGlow: how much of
+    // the glowing gas stays smooth haze (0-2: 0 no haze, 1 the default, 2 the full
+    // old haze with no gas stars). starCount: number of one-pixel stars, galaxy and
+    // background (0.25-2, default 1). brightStars: share of stars picked to be
+    // bright, the rest dimmed to keep the total light (0-0.5, default 0.04).
+    Q_PROPERTY(qreal softDiscStars READ softDiscStars WRITE setSoftDiscStars NOTIFY starLookChanged)
+    Q_PROPERTY(qreal gasGlow READ gasGlow WRITE setGasGlow NOTIFY starLookChanged)
+    Q_PROPERTY(qreal starCount READ starCount WRITE setStarCount NOTIFY starLookChanged)
+    Q_PROPERTY(qreal brightStars READ brightStars WRITE setBrightStars NOTIFY starLookChanged)
     // Which visual layer this item renders:
     //   0 = All (standalone/legacy: clouds + knots/jets + stars + window nebulae)
     //   1 = Sky (fast baked haze + far galaxies + GPU vertex-pull sky stars)
@@ -114,6 +134,15 @@ public:
     bool pauseForGames() const { return m_pauseForGames; }
     void setPauseForGames(bool v);
 
+    qreal softDiscStars() const { return m_look.softDiscs; }
+    void setSoftDiscStars(qreal v);
+    qreal gasGlow() const { return m_look.gas; }
+    void setGasGlow(qreal v);
+    qreal starCount() const { return m_look.count; }
+    void setStarCount(qreal v);
+    qreal brightStars() const { return m_look.bright; }
+    void setBrightStars(qreal v);
+
     int renderLayer() const { return m_renderLayer; }
     void setRenderLayer(int v);
 
@@ -150,6 +179,7 @@ signals:
     void windowsChanged();
     void windowNebulaChanged();
     void pauseForGamesChanged();
+    void starLookChanged();
     void renderLayerChanged();
     void sourceChanged();
     void frameUpdated();
@@ -167,7 +197,8 @@ private:
     void triggerUpdate();
 
     void publishShared();
-    void adoptShared(qreal speed, qreal cameraOrbitMinutes, bool span, qreal audioReaction);
+    void adoptShared(qreal speed, qreal cameraOrbitMinutes, bool span, qreal audioReaction, const StarLook& look);
+    void setLook(StarLook look);
     void resampleIfFixed();
     void syncLocalPulse();
     void checkDeviceScale();
@@ -191,6 +222,7 @@ private:
     std::vector<nebula::Window> m_windows;
     qreal m_windowNebula = 0.0;
     bool  m_pauseForGames = false;
+    StarLook m_look;
     int   m_renderLayer = 0;
     QPointer<GalaxySimItem> m_source;
     QMetaObject::Connection m_sourceConn;

@@ -453,7 +453,9 @@ QSGNode* update(QSGNode* oldNode, QQuickWindow* window, const Params& p) {
             const int iy1 = int(std::floor((bounds.latMax / kTau + L.shift) * L.cells)) + 1;
             const int nx = std::max(1, std::min(int(L.cells), ix1 - ix0 + 1));
             const int ny = std::max(1, iy1 - iy0 + 1);
-            const int verts = nx * ny * 2;
+            // Each cell has a primary slot and one soft-extra slot, or two extra
+            // slots when the star count is raised past the default.
+            const int verts = nx * ny * (p.starCount > 1.f ? 3 : 2);
             const float ixWrapMin = std::floor((-0.5f + L.shift) * L.cells);
 
             newSt.layerGrid[i * 4 + 0] = float(ix0);
@@ -470,7 +472,7 @@ QSGNode* update(QSGNode* oldNode, QQuickWindow* window, const Params& p) {
             newSt.layerExtra[i * 4 + 0] = L.gain;
             newSt.layerExtra[i * 4 + 1] = ixWrapMin;
             newSt.layerExtra[i * 4 + 2] = float(totalVerts);
-            newSt.layerExtra[i * 4 + 3] = 0.f;
+            newSt.layerExtra[i * 4 + 3] = p.starCount;
         }
     }
     newSt.resAndPort[3] = float(totalVerts);

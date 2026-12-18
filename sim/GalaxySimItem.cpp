@@ -112,7 +112,7 @@ struct StarPullUniforms {
     float screen[4];      // 80..95  (W, H, 1/devX, 1/devY)
     float counts[4];      // 96..111 (soloEnd, softEnd, totalVerts, starStride)
     float texBases[4];    // 112..127 (soloTexBase, softTexBase, cloudTexBase, chunkTexBase)
-    float softParams[4];  // 128..143 (softCount, cloudPad, 0, 0)
+    float softParams[4];  // 128..143 (softCount, cloudPad, brightLift, brightCut)
 };
 
 class StarPullMaterial;
@@ -394,6 +394,7 @@ struct SharedSettings {
     qreal cameraOrbitMinutes = 20.0;
     bool  span = false;
     qreal audioReaction = 1.0;
+    StarLook look;
     std::vector<GalaxySimItem*> items;
 };
 SharedSettings& shared() {
@@ -575,8 +576,9 @@ void GalaxySimItem::componentComplete() {
         sh.cameraOrbitMinutes = m_cameraOrbitMinutes;
         sh.span = m_span;
         sh.audioReaction = m_audioReaction;
+        sh.look = m_look;
     } else {
-        adoptShared(sh.speed, sh.cameraOrbitMinutes, sh.span, sh.audioReaction);
+        adoptShared(sh.speed, sh.cameraOrbitMinutes, sh.span, sh.audioReaction, sh.look);
     }
     FrameDriver::instance().refresh();
 }
@@ -589,14 +591,18 @@ void GalaxySimItem::publishShared() {
     sh.cameraOrbitMinutes = m_cameraOrbitMinutes;
     sh.span = m_span;
     sh.audioReaction = m_audioReaction;
+    sh.look = m_look;
     const auto items = sh.items;
     for (GalaxySimItem* item : items) {
-        if (item != this) item->adoptShared(sh.speed, sh.cameraOrbitMinutes, sh.span, sh.audioReaction);
+        if (item != this) item->adoptShared(sh.speed, sh.cameraOrbitMinutes, sh.span, sh.audioReaction, sh.look);
     }
     FrameDriver::instance().refresh();
 }
 
-void GalaxySimItem::adoptShared(qreal speed, qreal cameraOrbitMinutes, bool span, qreal audioReaction) {
+void GalaxySimItem::adoptShared(qreal speed, qreal cameraOrbitMinutes, bool span, qreal audioReaction,
+                                const StarLook& look) {
+    const bool lookDiff = m_look != look;
+    m_look = look;
     const bool audioDiff = !qFuzzyCompare(m_audioReaction + 1.0, audioReaction + 1.0);
     m_audioReaction = audioReaction;
     const bool speedDiff = !qFuzzyCompare(m_speed + 1.0, speed + 1.0);
@@ -613,7 +619,40 @@ void GalaxySimItem::adoptShared(qreal speed, qreal cameraOrbitMinutes, bool span
     if (camDiff) emit cameraOrbitMinutesChanged();
     if (spanDiff) emit spanChanged();
     if (audioDiff) emit audioReactionChanged();
+    if (lookDiff) emit starLookChanged();
     triggerUpdate();
+}
+
+void GalaxySimItem::setLook(StarLook look) {
+    if (look == m_look) return;
+    m_look = look;
+    emit starLookChanged();
+    publishShared();
+    triggerUpdate();
+}
+
+void GalaxySimItem::setSoftDiscStars(qreal v) {
+    StarLook l = m_look;
+    l.softDiscs = std::clamp(v, 0.0, 1.0);
+    setLook(l);
+}
+
+void GalaxySimItem::setGasGlow(qreal v) {
+    StarLook l = m_look;
+    l.gas = std::clamp(v, 0.0, 2.0);
+    setLook(l);
+}
+
+void GalaxySimItem::setStarCount(qreal v) {
+    StarLook l = m_look;
+    l.count = std::clamp(v, 0.25, 2.0);
+    setLook(l);
+}
+
+void GalaxySimItem::setBrightStars(qreal v) {
+    StarLook l = m_look;
+    l.bright = std::clamp(v, 0.0, 0.5);
+    setLook(l);
 }
 
 void GalaxySimItem::resampleIfFixed() {
@@ -1152,20 +1191,27 @@ struct PixelStar {
     float near, far;
     bool knot;
     bool top;
+    bool lift;
     float spread;
     float soft;
 };
 
-PixelStar pixelStar(int i, Sprite& sp, const DiscLight& dl, bool knot) {
+// "Bright stars": the default kTopShare of picks get kTopBoost as always; stars
+// picked past it are lifted to kBrightLift of their (near-white) ceiling, so a
+// larger share reads as more bright stars. The rest stay as they are.
+constexpr float kBrightLift = 0.8f;
+
+PixelStar pixelStar(int i, Sprite& sp, const DiscLight& dl, bool knot, float bright) {
     const uint32_t h = mixBits(uint32_t(i) * 0x9e3779b9u + 0x632be5abu);
     const float rpx = std::max(sp.size * kRefPx, 1.8f), area = rpx * rpx * sp.stretch;
-    const bool picked = float(h & 1023u) / 1024.f < kTopShare;
+    const float pick = float(h & 1023u) / 1024.f;
+    const bool picked = pick < bright;
     const bool top = picked || rpx > kCompDisc;
     const bool accent = knot || float(h >> 10 & 1023u) / 1024.f < kAccentShare;
     const float share = starTables().light[h >> 20 & 255u] * kPileNorm();
     const float boost = picked ? kTopBoost : 1.f;
     PixelStar st{ sp.sx, sp.sy, dl.linear(sp.a) * area * boost, share * dl.light(sp.a) * area * boost,
-                  {}, h, 0.f, 2.f, 5.f, knot, top, kSoftSpread * rpx, 0.f };
+                  {}, h, 0.f, 2.f, 5.f, knot, top, picked && pick >= kTopShare && !knot, kSoftSpread * rpx, 0.f };
     starColour(sp.r, sp.g, sp.b, accent ? 1.f : kChroma, 0, st.rgba);
     const float m = clampf(std::max(std::max(sp.r, sp.g), sp.b), 0.f, 1.f);
     const float dim = m * m * std::sqrt(std::sqrt(m));
@@ -1201,6 +1247,7 @@ struct SpriteCache {
     CameraPose cam;
     float pulsePeriod = 0.f, dustAmp = 0.f, bright = 0.f;
     bool portrait = false;
+    StarLook look;
     const galaxy::AudioPulse* pulse = nullptr;
     uint64_t pulseSerial = 0;
     float audio = 0.f;
@@ -1225,7 +1272,7 @@ inline bool samePose(const CameraPose& a, const CameraPose& b) {
 
 void buildSprites(SpriteCache& c, const SimEngine& sim, const CameraPose& cam,
                   float pulsePeriod, float dustAmp, float bright, bool portrait,
-                  const galaxy::AudioPulse* pulse, float audio) {
+                  const galaxy::AudioPulse* pulse, float audio, const StarLook& opt) {
     const auto& pts = sim.particles();
     const GalaxyBody& gold = sim.galaxy(0);
     const GalaxyBody& grey = sim.galaxy(1);
@@ -1263,6 +1310,7 @@ void buildSprites(SpriteCache& c, const SimEngine& sim, const CameraPose& cam,
     else grid.clear();
 
     const float shimmerBase = pulsePhase * 1.4f;
+    const float softDiscs = float(opt.softDiscs), gasGlow = float(opt.gas), brightShare = float(opt.bright);
     for (int i = 0; i < int(pts.size()); ++i) {
         const SimParticle& p = pts[i];
         if (focus >= 0 && p.home != focus) {
@@ -1404,15 +1452,23 @@ void buildSprites(SpriteCache& c, const SimEngine& sim, const CameraPose& cam,
         const float rs = size * persp * camZoom;
         c.sprites[i] = { sx, sy, rs, r, g, b, alpha, sharp, absorb, dirX, dirY, stretch, p.kind };
         const bool star = sharp > 6.f && absorb <= 0.1f;
+        const bool knot = star && isKnot(p);
+        // "Soft glowing stars": a steady random share of star particles keeps its old
+        // soft disc (drawn with the clouds' sprites) instead of becoming pixel stars.
+        const bool disc = star && !knot && softDiscs > 0.f
+                       && float(mixBits(uint32_t(i) * 0xcc9e2d51u + 0x7f4a7c15u) & 0xFFFFu) * (1.f / 65536.f) < softDiscs;
         if (alpha > 0.0005f) {
             const DiscLight& dl = discLight(sharp);
             const float l = dl.light(alpha) * rs * rs * stretch;
             grid.splat(absorb > 0.1f ? grid.dust : grid.light, sx, sy, stretch == 1.f ? rs : rs * std::sqrt(stretch),
                        absorb > 0.1f ? l * absorb : l);
-            if (star) c.pixelStars.push_back(pixelStar(i, c.sprites[i], dl, isKnot(p)));
-            else if (absorb <= 0.1f && gasStyle(p.kind)) c.grainIdx.push_back(i);
+            if (star) {
+                if (!disc) c.pixelStars.push_back(pixelStar(i, c.sprites[i], dl, knot, brightShare));
+            } else if (absorb <= 0.1f && gasStyle(p.kind)) {
+                c.grainIdx.push_back(i);
+            }
         }
-        if (star && !isKnot(p)) continue;
+        if (star && !knot && !disc) continue;
         if (isVolumetric(p.kind)) c.scratch.emplace_back(depth, i);
         else c.starOrder.push_back(i);
     }
@@ -1443,6 +1499,8 @@ void buildSprites(SpriteCache& c, const SimEngine& sim, const CameraPose& cam,
             st.near = 2.f;
             st.far = 3.5f;
         }
+        // Lifted stars stay single stars (no knot); the lift is applied when drawn.
+        if (st.knot) st.lift = false;
     }
 
     for (int i : c.grainIdx) {
@@ -1452,9 +1510,20 @@ void buildSprites(SpriteCache& c, const SimEngine& sim, const CameraPose& cam,
         const PileLook& look = pileLook(grid.sample(grid.light, sp.sx, sp.sy));
         const float shade = grid.sample(grid.dust, sp.sx, sp.sy);
         const float r = sp.size * kRefPx;
-        const float count = discLight(sp.sharp).light(sp.a) * r * r * sp.stretch * shade
-                          * look.perLight * style.density;
-        sp.a *= std::min(style.glow, std::pow(std::max(0.05f, 1.f - look.share * style.density), 1.f / 2.2f));
+        float count = discLight(sp.sharp).light(sp.a) * r * r * sp.stretch * shade
+                    * look.perLight * style.density;
+        const float glow = std::min(style.glow, std::pow(std::max(0.05f, 1.f - look.share * style.density), 1.f / 2.2f));
+        if (gasGlow <= 1.f) {
+            // Less haze: the gas stars stay, the smooth glow fades away.
+            sp.a *= glow * gasGlow;
+        } else {
+            // More haze: the glow returns toward the full soft cloud (2 = all of it) and
+            // the gas stars that carried the missing light fade out in step.
+            const float keep = glow + (1.f - glow) * (gasGlow - 1.f);
+            const float gone = 1.f - std::pow(glow, 2.2f);
+            count *= gone > 1e-4f ? std::max(0.f, 1.f - std::pow(keep, 2.2f)) / gone : 0.f;
+            sp.a *= keep;
+        }
         if (count < 0.02f) continue;
         float ux = sp.dirX, uy = sp.dirY, along = sp.stretch, across = style.across;
         if (style.orbit > 0.f) {
@@ -1623,6 +1692,7 @@ QSGNode* GalaxySimItem::updatePaintNode(QSGNode* oldNode, UpdatePaintNodeData*) 
         sp.width = W;
         sp.height = H;
         sp.brightness = bright;
+        sp.starCount = float(src->m_look.count);
         QSGNode* sn = sky::update(root->skyNode, window(), sp);
         if (sn != root->skyNode) {
             if (root->skyNode) { root->removeChildNode(root->skyNode); delete root->skyNode; }
@@ -1657,8 +1727,9 @@ QSGNode* GalaxySimItem::updatePaintNode(QSGNode* oldNode, UpdatePaintNodeData*) 
     }
     if (!c.valid || c.engineId != sim.id() || c.serial != sim.serial() || !samePose(c.cam, cam)
         || c.pulsePeriod != pulsePeriod || c.dustAmp != dustAmp || c.bright != bright || c.portrait != portrait
-        || c.pulse != pulse || c.pulseSerial != pulseSerial || (pulse && c.audio != audio)) {
-        buildSprites(c, sim, cam, pulsePeriod, dustAmp, bright, portrait, pulse, audio);
+        || c.pulse != pulse || c.pulseSerial != pulseSerial || (pulse && c.audio != audio) || c.look != src->m_look) {
+        buildSprites(c, sim, cam, pulsePeriod, dustAmp, bright, portrait, pulse, audio, src->m_look);
+        c.look = src->m_look;
         c.pulse = pulse;
         c.pulseSerial = pulseSerial;
         c.audio = audio;
@@ -1751,10 +1822,13 @@ QSGNode* GalaxySimItem::updatePaintNode(QSGNode* oldNode, UpdatePaintNodeData*) 
         const float pxScale = extentScale * std::sqrt(devX * devY) / kRefPx;
         const float thin = std::min(pxScale * pxScale, 2.f);
         const float keep = std::min(std::sqrt(thin), 1.f);
-        const uint32_t keepBelow = uint32_t(keep * 1024.f);
+        // "Star count" thins the star particles below 1 and scales the soft and gas
+        // stars both ways; each star keeps its brightness.
+        const float count = float(src->m_look.count);
+        const uint32_t keepBelow = uint32_t(keep * std::min(count, 1.f) * 1024.f);
         const StarTables& tb = starTables();
 
-        const float softCount = float(kSoftExtra) * keep;
+        const float softCount = float(kSoftExtra) * keep * count;
         const int starStride = 1 + int(std::ceil(softCount));
         const float invDev = 1.f / std::min(devX, devY);
         const float starScaleX = W + 1024.f, starScaleY = H + 1024.f;
@@ -1769,8 +1843,12 @@ QSGNode* GalaxySimItem::updatePaintNode(QSGNode* oldNode, UpdatePaintNodeData*) 
         cloudBuf.clear();
         chunkBuf.clear();
 
-        auto pushStar = [&](float x, float y, const uint8_t* rgba, float light, float reach, float softFade, uint32_t seed) {
+        // hidePrimary: only the star's soft stars are drawn (a lifted bright star
+        // keeps the soft stars of its own, dimmer light).
+        auto pushStar = [&](float x, float y, const uint8_t* rgba, float light, float reach, float softFade, uint32_t seed,
+                            bool hidePrimary = false) {
             const float w = softFade > 0.f ? softFade * softWeightFast(light, rgba[3]) : 0.f;
+            if (hidePrimary && !(w > 0.f && softCount > 0.f)) return;
             auto& dst = (w > 0.f && softCount > 0.f) ? softBuf : soloBuf;
             const size_t off = dst.size();
             dst.resize(off + 16);
@@ -1786,7 +1864,7 @@ QSGNode* GalaxySimItem::updatePaintNode(QSGNode* oldNode, UpdatePaintNodeData*) 
             p[10] = toU8(w);
             p[11] = uint8_t(clampf(reach - 2.f, 0.f, 255.f) + 0.5f);
             p[12] = uint8_t(us & 0xFFu); p[13] = uint8_t(us >> 8);
-            p[14] = 0u; p[15] = 255u;
+            p[14] = hidePrimary ? 255u : 0u; p[15] = 255u;
         };
 
         const float lightScale = thin / keep;
@@ -1797,7 +1875,13 @@ QSGNode* GalaxySimItem::updatePaintNode(QSGNode* oldNode, UpdatePaintNodeData*) 
             const float edge = st.soft > 0.f ? std::max(8.f, (reach + st.far + 1.f) * invDev) : 8.f;
             if (px < -edge || px > W + edge || py < -edge || py > H + edge || (st.seed >> 4 & 1023u) >= keepBelow) continue;
 
-            pushStar(px, py, st.rgba, st.light * lightScale, reach, st.soft, st.seed ^ 0x2545f491u);
+            if (st.lift) {
+                const float lifted = std::max(st.light * lightScale, kBrightLift * float(st.rgba[3]) / 255.f);
+                pushStar(px, py, st.rgba, lifted, reach, 0.f, st.seed ^ 0x2545f491u);
+                pushStar(px, py, st.rgba, st.light * lightScale, reach, st.soft, st.seed ^ 0x2545f491u, true);
+            } else {
+                pushStar(px, py, st.rgba, st.light * lightScale, reach, st.soft, st.seed ^ 0x2545f491u);
+            }
 
             const float held = std::min(st.light, float(st.rgba[3]) / 255.f);
             uint32_t h = st.seed;
@@ -1834,7 +1918,7 @@ QSGNode* GalaxySimItem::updatePaintNode(QSGNode* oldNode, UpdatePaintNodeData*) 
         float cloudPad = 4096.f;
         for (int gi = 0; gi < int(c.grainClouds.size()); ++gi) {
             const GrainCloud& g = c.grainClouds[gi];
-            const float n = g.count * thin;
+            const float n = g.count * thin * count;
             if (n < 0.02f) continue;
             const float cx = centerX + g.sx * extentScale, cy = centerY + g.sy * extentScale;
             const float ax = g.ax * extentScale, ay = g.ay * extentScale;
@@ -1857,7 +1941,7 @@ QSGNode* GalaxySimItem::updatePaintNode(QSGNode* oldNode, UpdatePaintNodeData*) 
             const float cx = centerX + g.sx * extentScale, cy = centerY + g.sy * extentScale;
             const float ax = g.ax * extentScale, ay = g.ay * extentScale;
             const float bx = g.bx * extentScale, by = g.by * extentScale;
-            const uint16_t nEnc = uint16_t(clampf(g.count * thin * 8.f + 0.5f, 1.f, 65535.f));
+            const uint16_t nEnc = uint16_t(clampf(g.count * thin * count * 8.f + 0.5f, 1.f, 65535.f));
             const float nQuant = float(nEnc) * 0.125f;
             const int m = int(std::ceil(nQuant));
 
@@ -1949,8 +2033,9 @@ QSGNode* GalaxySimItem::updatePaintNode(QSGNode* oldNode, UpdatePaintNodeData*) 
         mat->u.texBases[3] = float(chunkTexBase);
         mat->u.softParams[0] = softCount;
         mat->u.softParams[1] = cloudPad;
-        mat->u.softParams[2] = 0.f;
-        mat->u.softParams[3] = 0.f;
+        // Gas stars' share picked to be bright: q >= cut (246/256 at the default 4%).
+        mat->u.softParams[2] = kBrightLift;
+        mat->u.softParams[3] = 1.f - (float(src->m_look.bright) / kTopShare) * (10.f / 256.f);
         root->pointNode->markDirty(QSGNode::DirtyMaterial);
     }
 

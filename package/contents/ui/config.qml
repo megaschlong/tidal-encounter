@@ -21,6 +21,10 @@ Kirigami.FormLayout {
     property alias cfg_ConfluenceStreams: confluenceStreams.checked
     property alias cfg_WindowNebulae: nebulae.checked
     property alias cfg_WindowNebulaStrength: nebulaStrength.value
+    property alias cfg_SoftDiscStars: softDiscs.value
+    property alias cfg_GasGlow: gasGlow.value
+    property alias cfg_StarCount: starCount.value
+    property alias cfg_BrightStars: brightStars.value
     RowLayout {
         Kirigami.FormData.label: i18n("Simulation speed:")
         C.Slider {
@@ -56,6 +60,34 @@ Kirigami.FormLayout {
         C.Slider { id: audio; from: 0; to: 2; stepSize: .1 }
         C.Label { text: audio.value < .05 ? i18n("off") : Math.round(audio.value * 100) + "%" }
     }
+    Kirigami.Separator { Kirigami.FormData.isSection: true; Kirigami.FormData.label: i18n("Stars") }
+    RowLayout {
+        Kirigami.FormData.label: i18n("Soft glowing stars:")
+        C.Slider { id: softDiscs; from: 0; to: 1; stepSize: .01 }
+        C.Label { text: softDiscs.value < .005 ? i18n("none") : Math.round(softDiscs.value * 100) + "%" }
+    }
+    RowLayout {
+        Kirigami.FormData.label: i18n("Glowing gas:")
+        C.Slider { id: gasGlow; from: 0; to: 2; stepSize: .05 }
+        C.Label { text: Math.round(gasGlow.value * 100) + "%" }
+    }
+    RowLayout {
+        Kirigami.FormData.label: i18n("Number of stars:")
+        C.Slider { id: starCount; from: .25; to: 2; stepSize: .05 }
+        C.Label { text: Math.round(starCount.value * 100) + "%" }
+    }
+    RowLayout {
+        Kirigami.FormData.label: i18n("Bright stars:")
+        C.Slider { id: brightStars; from: 0; to: .5; stepSize: .01 }
+        C.Label { text: Math.round(brightStars.value * 100) + "%" }
+    }
+    C.Button {
+        text: i18n("Default star look")
+        icon.name: "edit-undo"
+        enabled: softDiscs.value !== 0 || gasGlow.value !== 1 || starCount.value !== 1 || Math.abs(brightStars.value - .04) > .001
+        onClicked: { softDiscs.value = 0; gasGlow.value = 1; starCount.value = 1; brightStars.value = .04 }
+    }
+    Kirigami.Separator { Kirigami.FormData.isSection: true }
     C.CheckBox {
         id: confluenceStreams
         Kirigami.FormData.label: i18n("Confluence:")

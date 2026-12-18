@@ -19,7 +19,7 @@ layout(std140,binding=0) uniform buf {
     // Per layer (4 layers):
     //   grid[i]  = (ixStart, iyStart, nx, vertOffset)
     //   meta[i]  = (cells, shift, amount, soft)
-    //   extra[i] = (gain, ixWrapMin, vertEnd, 0)
+    //   extra[i] = (gain, ixWrapMin, vertEnd, starCount)
     vec4 layerGrid[4];
     vec4 layerMeta[4];
     vec4 layerExtra[4];
@@ -60,9 +60,13 @@ void main() {
         g = layerGrid[3]; m = layerMeta[3]; ex = layerExtra[3];
     }
 
+    // Star count (0.25-2): scales the chance of a primary and of a soft extra per
+    // cell; above 1 each cell gets a second extra slot.
+    float count = ex.w;
+    float slots = count > 1.0 ? 3.0 : 2.0;
     float local = vertId - g.w;
-    float cellIdx = floor(local * 0.5);
-    float slot = local - cellIdx * 2.0; // 0 = primary, 1 = soft extra
+    float cellIdx = floor(local / slots);
+    float slot = local - cellIdx * slots; // 0 = primary, 1..2 = soft extras
     float iyOff = floor(cellIdx / g.z);
     float ixOff = cellIdx - iyOff * g.z;
 
@@ -74,7 +78,7 @@ void main() {
     float iy = g.y + iyOff;
     vec2 id = vec2(ix, iy);
 
-    float amount = m.z;
+    float amount = min(m.z * count, 1.0);
     float soft = m.w;
     vec2 offset;
     vec3 starCol;
@@ -89,16 +93,17 @@ void main() {
         offset = vec2(hash(id + 6.0), hash(id + 19.0)) * 0.68 - 0.34;
         starCol = starColour(id + 30.0) * rankLight((h - (1.0 - amount)) / amount) * ex.x;
     } else {
-        float extra = 8.0 * amount * soft;
-        float h2 = hash(id + 47.1);
+        float extra = 8.0 * m.z * soft * count / (slots - 1.0);
+        float e2 = slot - 1.0;
+        float h2 = hash(id + 47.1 + 24.2 * e2);
         if (h2 >= extra) {
             vColor = vec4(0.0);
             gl_Position = vec4(2.0, 2.0, 0.0, 1.0);
             gl_PointSize = 1.0;
             return;
         }
-        offset = vec2(hash(id + 53.0), hash(id + 61.0)) * 0.68 - 0.34;
-        starCol = starColour(id + 67.0) * rankLight((h2 / extra) * soft) * ex.x;
+        offset = vec2(hash(id + 53.0 + 30.0 * e2), hash(id + 61.0 + 30.0 * e2)) * 0.68 - 0.34;
+        starCol = starColour(id + 67.0 + 30.0 * e2) * rankLight(min(h2 / extra, 1.0) * soft) * ex.x;
     }
 
     vec2 skyTurns = (id + 0.5 + offset) / cells - m.y;

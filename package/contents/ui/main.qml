@@ -51,6 +51,10 @@ WallpaperItem {
         windowNebula: root.configuration.WindowNebulae ? root.configuration.WindowNebulaStrength : 0
         windows: windowLoader.item ? windowLoader.item.windows : []
         pauseForGames: root.configuration.PauseDuringGames
+        softDiscStars: root.configuration.SoftDiscStars
+        gasGlow: root.configuration.GasGlow
+        starCount: root.configuration.StarCount
+        brightStars: root.configuration.BrightStars
         // Use the live value so every screen switches together
         canvas: visuals.simulation.span ? root.desktopCanvas : Qt.rect(0, 0, 0, 0)
     }
@@ -67,8 +71,8 @@ WallpaperItem {
         }
     }
 
-    // All screens show one shared simulation, so speed, camera orbit, spanning and
-    // the audio reaction are kept the same everywhere: when another screen's settings change, copy
+    // All screens show one shared simulation, so speed, camera orbit, spanning,
+    // the audio reaction and the star look are kept the same everywhere: when another screen's settings change, copy
     // the new values into this screen's config too.
     function saveShared(key, value) {
         if (root.configuration[key] !== value) root.configuration[key] = value;
@@ -89,6 +93,12 @@ WallpaperItem {
         }
         function onAudioReactionChanged() {
             root.saveShared("AudioReaction", target.audioReaction);
+        }
+        function onStarLookChanged() {
+            root.saveShared("SoftDiscStars", target.softDiscStars);
+            root.saveShared("GasGlow", target.gasGlow);
+            root.saveShared("StarCount", target.starCount);
+            root.saveShared("BrightStars", target.brightStars);
         }
     }
 

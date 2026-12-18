@@ -30,6 +30,12 @@ Item {
     property real windowNebula: 0
     // Optional: pause all screens while another process is actively running a 3D game
     property bool pauseForGames: false
+    // Star look: share of stars drawn as soft discs (0-1), smooth gas haze (0-2,
+    // 1 the default), star count (0.25-2) and the share of bright stars (0-0.5)
+    property real softDiscStars: 0
+    property real gasGlow: 1
+    property real starCount: 1
+    property real brightStars: 0.04
     // Preview only: frame one galaxy (0-17) at this magnification. -1 is the normal view.
     property int focusGalaxy: -1
     property real focusZoom: 4
@@ -85,6 +91,10 @@ Item {
         value: root.windowNebula > 0 ? root.windows : []
         when: sim.windows !== undefined
     }
+    Binding { target: sim; property: "softDiscStars"; value: root.softDiscStars; when: sim.softDiscStars !== undefined }
+    Binding { target: sim; property: "gasGlow"; value: root.gasGlow; when: sim.gasGlow !== undefined }
+    Binding { target: sim; property: "starCount"; value: root.starCount; when: sim.starCount !== undefined }
+    Binding { target: sim; property: "brightStars"; value: root.brightStars; when: sim.brightStars !== undefined }
     Binding {
         target: sim
         property: "pauseForGames"
