@@ -25,6 +25,16 @@ Kirigami.FormLayout {
     property alias cfg_GasGlow: gasGlow.value
     property alias cfg_StarCount: starCount.value
     property alias cfg_BrightStars: brightStars.value
+    // The Confluence option only does something with the Confluence theme's
+    // QML module installed, so it is hidden everywhere else.
+    readonly property bool confluenceInstalled: {
+        try {
+            Qt.createQmlObject("import QtQuick; import org.saxon.confluence; QtObject {}", root).destroy();
+            return true;
+        } catch (e) {
+            return false;
+        }
+    }
     RowLayout {
         Kirigami.FormData.label: i18n("Simulation speed:")
         C.Slider {
@@ -90,6 +100,7 @@ Kirigami.FormLayout {
     Kirigami.Separator { Kirigami.FormData.isSection: true }
     C.CheckBox {
         id: confluenceStreams
+        visible: root.confluenceInstalled
         Kirigami.FormData.label: i18n("Confluence:")
         text: i18n("Connect the taskbar and window nebulae")
     }

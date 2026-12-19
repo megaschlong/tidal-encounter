@@ -49,6 +49,18 @@ A real-time 3D gravitational physics simulation of a group of eighteen galaxies,
 - **Multi-monitor sync**: All Plasma desktop screens share a single synchronized `SimEngine` instance in `libgalaxysimplugin.so` and one frame clock: physics steps once per frame and the camera projection is computed once and reused by every screen. Speed, camera orbit, spanning and the sound reaction are shared too: changing them on any screen applies them to every screen and writes them into each screen's config.
 - **Performance & GPU efficiency**: One-pixel stars (including 9x soft stars and gas-cloud stars) are expanded on the GPU via vertex pulling from a static 4-byte index buffer and a compact packed RGBA8 descriptor texture (~1 MB), eliminating multi-million-vertex CPU generation and streaming VBO churn in RAM and VRAM. The background sky bakes its 3D haze once into a procedural 128 KiB texture, rejects far-galaxy cells early, and renders all four background star layers as GPU vertex-pull points. Soft volumetric clouds use compact 28-byte vertices, tight effective-radius quads, and smooth energy-conserving LOD for oversized overlapping halos. An optional setting ("Pause all screens while a 3D-accelerated game is running") also detects heavy 3D GPU clients on Linux and pauses animation until they go idle.
 
+## Installing
+
+Tidal Encounter needs KDE Plasma 6 on an x86-64 PC, with Qt 6.6 or later and PipeWire (KDE neon, Kubuntu 25.04, Fedora 40, Debian 13, Arch and openSUSE Tumbleweed, or newer, all qualify). The download already contains the compiled simulation plugin, so there is nothing to build. It does not run on ARM machines (a Raspberry Pi, an Asahi Mac, a Snapdragon laptop), and it will not load where PipeWire's library is missing, even with "Pulse to sound" off.
+
+- **From Plasma**: right-click the desktop, choose *Configure Desktop and Wallpaper…*, press *Get New Plugins…*, search for "Tidal Encounter" and install it, then pick it as the wallpaper.
+- **From the zip**: `kpackagetool6 --type Plasma/Wallpaper --install tidal-encounter-<version>.zip` (use `--upgrade` for a newer version), then pick it in the wallpaper settings.
+- **After an update**: Plasma keeps running the plugin it loaded until you log out or run `systemctl --user restart plasma-plasmashell.service`. Until then new settings may show up in the dialog without doing anything.
+- **Several screens**: tick *Span one picture across all screens* for one picture across all of them. Speed, camera orbit, spanning, pulse to sound and the star look are shared, so changing them on one screen changes every screen.
+- **Pulse to sound** listens to what the computer is playing (the default output's monitor), never the microphone. Set it to off for a calm scene.
+- **Load**: the simulation runs on the CPU all the time it is shown. Lower *Frames per second*, or tick the two pause options, to save power on a laptop.
+- **Removing**: `kpackagetool6 --type Plasma/Wallpaper --remove org.saxon.galaxy`, after switching to another wallpaper.
+
 ## Build and install
 
 Build with Qt 6 (`Quick`, `Qml`, `ShaderTools`), PipeWire (`libpipewire-0.3`), CMake, Ninja, and a C++17 compiler. The build copies `libgalaxysimplugin.so` and its `qmldir` into the package itself (`package/contents/ui/sim/`, not tracked by git), where `Galaxy.qml` imports it by relative path, so the installed package is complete on its own. Plasma keeps the plugin it loaded until it restarts: after installing a new build, run `systemctl --user restart plasma-plasmashell.service`.
@@ -70,7 +82,7 @@ Preview options include `--time SECONDS`, `--camera-orbit MINUTES`, `--speed FAC
 tools/release.sh
 ```
 
-It compiles the plugin in a Docker container against Ubuntu 24.04 (glibc 2.39, the base of KDE neon) and Qt 6.6, the oldest Qt that Plasma 6 runs on, regenerates the shaders with that Qt's `qsb` so older Qt versions can read them, and writes `artifacts/tidal-encounter-<version>.zip` with `metadata.json`, `LICENSE` and `contents/` at its root. It ends by listing what the plugin needs from the system. The result loads on any x86-64 Plasma 6 desktop with Qt 6.6 or later and PipeWire. To publish, add a product on store.kde.org in the Plasma 6 wallpaper plugins category and upload the zip. For an update, raise `Version` in `package/metadata.json`, rebuild, and upload the new zip to the same product. KPackage skips an install whose version is not newer than the one already there, so every upload needs a new version. Plasma keeps running the plugin it loaded until the user logs out or restarts plasmashell, so say so in the changelog, and keep new QML working with the previous plugin where you can. The store description should mention that the wallpaper is for x86-64 only and needs PipeWire, and give the source repository's address.
+It compiles the plugin in a Docker container against Ubuntu 24.04 (glibc 2.39, the base of KDE neon) and Qt 6.6, the oldest Qt that Plasma 6 runs on, regenerates the shaders with that Qt's `qsb` so older Qt versions can read them, and writes `artifacts/tidal-encounter-<version>.zip` with `metadata.json`, `LICENSE` and `contents/` at its root. It ends by listing what the plugin needs from the system. The result loads on any x86-64 Plasma 6 desktop with Qt 6.6 or later and PipeWire. To publish, add a product on store.kde.org in the Plasma 6 wallpaper plugins category and upload the zip. For an update, raise `Version` in `package/metadata.json`, rebuild, and upload the new zip to the same product. KPackage skips an install whose version is not newer than the one already there, so every upload needs a new version. Plasma keeps running the plugin it loaded until the user logs out or restarts plasmashell, so say so in the changelog, and keep new QML working with the previous plugin where you can. The store description (`docs/kde-store.md`, ready to paste) mentions that the wallpaper is for x86-64 only and needs PipeWire, and gives the source repository's address.
 
 To apply it to every desktop: `qdbus6 org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell.evaluateScript "$(cat tools/activate.js)"`. The orbit search (`tools/orbit_search.py`, `tools/orbit_coverage.py`) needs Python 3 and NumPy.
 
@@ -84,6 +96,7 @@ The wallpaper settings expose **Connect the taskbar and window nebulae**. The
 Confluence profile sets this on the existing Tidal Encounter desktops and
 enables the window nebulae. The routed column and the seam threads use the
 Confluence QML module when present. They run above Tidal Encounter and behind
-the windows. The wallpaper package defaults to its standalone appearance.
+the windows. The wallpaper package defaults to its standalone appearance, and without the
+Confluence QML module the option is hidden and a saved setting is ignored.
 Use Confluence's System Settings module to vary the column and the seam
 threads independently.

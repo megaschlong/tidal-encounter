@@ -5,6 +5,17 @@ import org.kde.plasma.plasmoid
 
 WallpaperItem {
     id: root
+    // Confluence streams need the Confluence theme's QML module; without it a
+    // saved ConfluenceStreams=true is ignored.
+    readonly property bool confluence: root.configuration.ConfluenceStreams && confluenceInstalled
+    readonly property bool confluenceInstalled: {
+        try {
+            Qt.createQmlObject("import QtQuick; import org.saxon.confluence; QtObject {}", root).destroy();
+            return true;
+        } catch (e) {
+            return false;
+        }
+    }
     readonly property bool covered: coverLoader.item ? coverLoader.item.covered : false
 
     // Bounding box of every screen, in this screen's coordinates. Screen
@@ -32,7 +43,7 @@ WallpaperItem {
     // Window nebulae need to know where the windows are
     Loader {
         id: windowLoader
-        active: root.configuration.ConfluenceStreams || (root.configuration.WindowNebulae && root.configuration.WindowNebulaStrength > 0)
+        active: root.confluence || (root.configuration.WindowNebulae && root.configuration.WindowNebulaStrength > 0)
         source: "WindowWatcher.qml"
         onLoaded: item.screenGeometry = Qt.binding(() => Qt.rect(Screen.virtualX, Screen.virtualY, Screen.width, Screen.height))
     }
@@ -62,7 +73,7 @@ WallpaperItem {
     Loader {
         id: confluenceLoader
         anchors.fill: parent
-        active: root.configuration.ConfluenceStreams
+        active: root.confluence
         source: "ConfluenceWatcher.qml"
         onLoaded: {
             item.outputName = Qt.binding(() => root.Screen.name);
