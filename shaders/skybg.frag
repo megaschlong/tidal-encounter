@@ -1,4 +1,6 @@
 #version 440
+#extension GL_GOOGLE_include_directive : require
+#include "skyfield.glsl"
 // SPDX-License-Identifier: MIT
 //
 // Background sky (baked 3D haze + far galaxies). Background stars are drawn as
@@ -13,7 +15,7 @@ layout(std140,binding=0) uniform buf {
     float qt_Opacity;
     float brightness;
     float focal;
-    float pad0;
+    float starCount;
     vec4 resAndFlags; // xy = resolution, z = portrait (0/1), w = drawStarsInFrag (0/1)
     vec4 canvas;      // full picture in item pixels (x, y, w, h)
     mat4 camBasis;    // columns: screen right, screen down, back (toward eye)
@@ -56,37 +58,22 @@ vec2 scenePosition(vec2 uv) {
     return resAndFlags.z > .5 ? vec2(p.y, -p.x) : p;
 }
 
-float rankLight(float rank) {
-    float r2 = rank * rank;
-    float r4 = r2 * r2;
-    return mix(.55, 9., r4 * r2 * rank);
-}
-vec3 starColour(vec2 id) { return mix(vec3(.44, .62, 1.), vec3(1., .77, .51), hash(id)); }
-
 vec3 starsFallback(vec2 sky, float cells, float amount, float soft, mat2 toPix, vec2 halfPix) {
     vec2 p = sky*cells;
     vec2 id0 = floor(p);
     vec2 toward = sign(fract(p) - .5);
-    float extra = 8.*amount*soft;
-    vec2 reach = vec2(.34) + halfPix*cells + 1e-3;
+    vec2 reach = vec2(.5) + halfPix*cells + 1e-3;
     mat2 toPixCell = toPix / cells;
     vec3 sum = vec3(0.);
     for (int i = 0; i < 4; ++i) {
         vec2 id = id0 + toward*vec2(float(i - (i/2)*2), float(i/2));
         if (any(greaterThan(abs(id + .5 - p), reach))) continue;
-        float h = hash(id + 12.3);
-        if (h >= 1. - amount) {
-            vec2 offset = vec2(hash(id + 6.), hash(id + 19.))*.68 - .34;
-            vec2 d = toPixCell*(id + .5 + offset - p);
-            if (abs(d.x) < .5 && abs(d.y) < .5)
-                sum += starColour(id + 30.)*rankLight((h - (1. - amount))/amount);
-        }
-        float h2 = hash(id + 47.1);
-        if (h2 < extra) {
-            vec2 offset = vec2(hash(id + 53.), hash(id + 61.))*.68 - .34;
-            vec2 d = toPixCell*(id + .5 + offset - p);
-            if (abs(d.x) < .5 && abs(d.y) < .5)
-                sum += starColour(id + 67.)*rankLight(h2/extra*soft);
+        for (int j = 0; j < 4; ++j) {
+            vec2 position;
+            vec3 colour;
+            if (!skyStar(id, cells, float(j), starCount, amount, soft, position, colour)) continue;
+            vec2 d = toPixCell*(position - p);
+            if (abs(d.x) < .5 && abs(d.y) < .5) sum += colour;
         }
     }
     return sum;

@@ -29,6 +29,21 @@ The simulation runs on the CPU while it is shown. On a laptop, lower the frame r
 
 Source code, build instructions and licences (MIT, with two Apache-2.0 files): https://github.com/megaschlong/tidal-encounter
 
+## Changelog 5.11.1
+
+- Removed the grid pattern in the background sky at high star counts.
+- Raising the star target now puts more stars in galaxy discs and tidal streams. Existing sky stars stay in place as the target increases.
+
+Log out and back in (or restart plasmashell) after updating.
+
+## Changelog 5.11.0
+
+- Drag the Number of stars slider or type a target up to 12,500,000, ten times the default. Existing settings carry over.
+- The target is based on the opening 4K view. The visible count changes as the camera moves. Higher settings need more GPU power.
+- Fixed a rounding error that could skip stars at some settings.
+
+Log out and back in (or restart plasmashell) after updating.
+
 ## Changelog 5.10.1
 
 - Installing notes in the README and store description

@@ -31,7 +31,7 @@ Item {
     // Optional: pause all screens while another process is actively running a 3D game
     property bool pauseForGames: false
     // Star look: share of stars drawn as soft discs (0-1), smooth gas haze (0-2,
-    // 1 the default), star count (0.25-2) and the share of bright stars (0-0.5)
+    // 1 the default), star count multiplier (0.25-10) and the share of bright stars (0-0.5)
     property real softDiscStars: 0
     property real gasGlow: 1
     property real starCount: 1

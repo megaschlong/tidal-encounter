@@ -23,7 +23,10 @@ Kirigami.FormLayout {
     property alias cfg_WindowNebulaStrength: nebulaStrength.value
     property alias cfg_SoftDiscStars: softDiscs.value
     property alias cfg_GasGlow: gasGlow.value
-    property alias cfg_StarCount: starCount.value
+    // Keep StarCount in the original units so existing cross-screen settings
+    // survive upgrades. The controls use whole stars in the reference 4K view.
+    property real cfg_StarCount: 1
+    readonly property int defaultStars: 1250000
     property alias cfg_BrightStars: brightStars.value
     // The Confluence option only does something with the Confluence theme's
     // QML module installed, so it is hidden everywhere else.
@@ -83,8 +86,34 @@ Kirigami.FormLayout {
     }
     RowLayout {
         Kirigami.FormData.label: i18n("Number of stars:")
-        C.Slider { id: starCount; from: .25; to: 2; stepSize: .05 }
-        C.Label { text: Math.round(starCount.value * 100) + "%" }
+        C.Slider {
+            id: starCount
+            objectName: "starCountSlider"
+            from: root.defaultStars / 4
+            to: root.defaultStars * 10
+            stepSize: root.defaultStars / 20
+            snapMode: C.Slider.SnapAlways
+            value: Math.round(root.cfg_StarCount * root.defaultStars)
+            onMoved: root.cfg_StarCount = Math.round(value) / root.defaultStars
+            Accessible.name: i18n("Number of stars")
+        }
+        C.SpinBox {
+            objectName: "starCountField"
+            from: starCount.from
+            to: starCount.to
+            stepSize: starCount.stepSize
+            editable: true
+            locale: Qt.locale().name === "C" ? Qt.locale("en_CA") : Qt.locale()
+            textFromValue: (value, locale) => Number(value).toLocaleString(locale, "f", 0)
+            valueFromText: (text, locale) => Number.fromLocaleString(locale, text)
+            // KDE's editable SpinBox assigns value while typing, which
+            // would break an inline binding on the first edit.
+            Binding on value { value: starCount.value }
+            onValueModified: root.cfg_StarCount = value / root.defaultStars
+            Accessible.name: i18n("Number of stars")
+            C.ToolTip.visible: hovered
+            C.ToolTip.text: i18n("Target for the opening 4K view. The visible count varies with the camera, resolution and star settings.")
+        }
     }
     RowLayout {
         Kirigami.FormData.label: i18n("Bright stars:")
@@ -92,10 +121,11 @@ Kirigami.FormLayout {
         C.Label { text: Math.round(brightStars.value * 100) + "%" }
     }
     C.Button {
+        objectName: "resetStars"
         text: i18n("Default star look")
         icon.name: "edit-undo"
-        enabled: softDiscs.value !== 0 || gasGlow.value !== 1 || starCount.value !== 1 || Math.abs(brightStars.value - .04) > .001
-        onClicked: { softDiscs.value = 0; gasGlow.value = 1; starCount.value = 1; brightStars.value = .04 }
+        enabled: softDiscs.value !== 0 || gasGlow.value !== 1 || root.cfg_StarCount !== 1 || Math.abs(brightStars.value - .04) > .001
+        onClicked: { softDiscs.value = 0; gasGlow.value = 1; root.cfg_StarCount = 1; brightStars.value = .04 }
     }
     Kirigami.Separator { Kirigami.FormData.isSection: true }
     C.CheckBox {

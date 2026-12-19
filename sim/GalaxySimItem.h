@@ -64,8 +64,8 @@ class GalaxySimItem : public QQuickItem {
     // one-pixel look). softDiscStars: share of star particles drawn as the old
     // soft discs instead of one-pixel stars (0-1, default 0). gasGlow: how much of
     // the glowing gas stays smooth haze (0-2: 0 no haze, 1 the default, 2 the full
-    // old haze with no gas stars). starCount: number of one-pixel stars, galaxy and
-    // background (0.25-2, default 1). brightStars: share of stars picked to be
+    // old haze with no gas stars). starCount: multiplier for the galaxy and
+    // background stars (0.25-10, default 1). brightStars: share of stars picked to be
     // bright, the rest dimmed to keep the total light (0-0.5, default 0.04).
     Q_PROPERTY(qreal softDiscStars READ softDiscStars WRITE setSoftDiscStars NOTIFY starLookChanged)
     Q_PROPERTY(qreal gasGlow READ gasGlow WRITE setGasGlow NOTIFY starLookChanged)

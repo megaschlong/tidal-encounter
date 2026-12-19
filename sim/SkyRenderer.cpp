@@ -112,7 +112,7 @@ struct BgUniforms {
     float opacity;        // offset 64
     float brightness;     // offset 68
     float focal;          // offset 72
-    float pad0;           // offset 76
+    float starCount;           // offset 76
     float resAndFlags[4]; // offset 80
     float canvas[4];      // offset 96
     float camBasis[16];   // offset 112 -> total 176 bytes
@@ -406,6 +406,7 @@ QSGNode* update(QSGNode* oldNode, QQuickWindow* window, const Params& p) {
     BgUniforms newBg = bgMat->u;
     newBg.brightness = p.brightness;
     newBg.focal = focal;
+    newBg.starCount = p.starCount;
     newBg.resAndFlags[0] = p.width;
     newBg.resAndFlags[1] = p.height;
     newBg.resAndFlags[2] = portrait ? 1.f : 0.f;
@@ -415,11 +416,6 @@ QSGNode* update(QSGNode* oldNode, QQuickWindow* window, const Params& p) {
     newBg.canvas[2] = cw;
     newBg.canvas[3] = ch;
     std::memcpy(newBg.camBasis, basis.constData(), 64);
-    if (std::memcmp(&newBg.brightness, &bgMat->u.brightness, sizeof(BgUniforms) - 68) != 0) {
-        std::memcpy(&bgMat->u.brightness, &newBg.brightness, sizeof(BgUniforms) - 68);
-        root->bgNode->markDirty(QSGNode::DirtyMaterial);
-    }
-
     // Populate the 4 spherical background star layers for GPU vertex-pull.
     struct LayerDef { float shift, cells, amount, soft, gain; };
     static constexpr LayerDef kLayers[4] = {
@@ -453,9 +449,14 @@ QSGNode* update(QSGNode* oldNode, QQuickWindow* window, const Params& p) {
             const int iy1 = int(std::floor((bounds.latMax / kTau + L.shift) * L.cells)) + 1;
             const int nx = std::max(1, std::min(int(L.cells), ix1 - ix0 + 1));
             const int ny = std::max(1, iy1 - iy0 + 1);
-            // Each cell has a primary slot and one soft-extra slot, or two extra
-            // slots when the star count is raised past the default.
-            const int verts = nx * ny * (p.starCount > 1.f ? 3 : 2);
+            // One primary and three faint candidates (skyfield.glsl).
+            const int verts = nx * ny * 4;
+            // Very wide frusta can exceed the precision of float vertex IDs.
+            if (totalVerts + verts > (1 << 23)) {
+                newBg.resAndFlags[3] = 1.f;
+                totalVerts = 0;
+                break;
+            }
             const float ixWrapMin = std::floor((-0.5f + L.shift) * L.cells);
 
             newSt.layerGrid[i * 4 + 0] = float(ix0);
@@ -475,6 +476,11 @@ QSGNode* update(QSGNode* oldNode, QQuickWindow* window, const Params& p) {
             newSt.layerExtra[i * 4 + 3] = p.starCount;
         }
     }
+    if (std::memcmp(&newBg.brightness, &bgMat->u.brightness, sizeof(BgUniforms) - 68) != 0) {
+        std::memcpy(&bgMat->u.brightness, &newBg.brightness, sizeof(BgUniforms) - 68);
+        root->bgNode->markDirty(QSGNode::DirtyMaterial);
+    }
+
     newSt.resAndPort[3] = float(totalVerts);
 
     ensureStaticIdGeometry(root->starNode, totalVerts, root->lowFrames);

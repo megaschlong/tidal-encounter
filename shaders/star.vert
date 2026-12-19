@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 //
 // GPU vertex-pull one-pixel stars.
-// Expands solo stars, soft-bringing star particles (with up to kSoftExtra=8 soft
+// Expands solo stars, soft-bringing star particles (with up to 196 soft
 // stars each), and GrainCloud gas stars (clumped + 8 soft stars each) directly in
 // the vertex shader from a static 4-byte index VBO and a tiny packed RGBA8 data
 // texture (~0.75-1.25 MB). Eliminates multi-million-vertex CPU generation and
@@ -23,7 +23,7 @@ layout(std140,binding=0) uniform buf {
     //   [softEnd, totalVerts):    grain cloud chunks (36 verts/chunk = 4 primary x 9, chunk at chunkTexBase)
     vec4 counts;        // x = soloEnd, y = softEnd, z = totalVerts, w = starStride
     vec4 texBases;      // x = soloTexBase, y = softTexBase, z = cloudTexBase, w = chunkTexBase
-    vec4 softParams;    // x = softCount (kSoftExtra * keep * starCount), y = cloudPad (>= 4096.0),
+    vec4 softParams;    // x = softCount (faint stars per parent), y = cloudPad (>= 4096.0),
                         // z = bright lift (share of the ceiling), w = gas stars' bright cut (246/256 by default)
 };
 layout(binding=1) uniform sampler2D dataTex;
@@ -118,7 +118,7 @@ void main() {
             base = texBases.x + starIdx * 4.0;
         } else {
             float local = vertId - counts.x;
-            starIdx = floor(local / counts.w);
+            starIdx = floor((local + 0.5) / counts.w);
             sub = local - starIdx * counts.w;
             base = texBases.y + starIdx * 4.0;
         }
@@ -147,9 +147,18 @@ void main() {
         }
         float reach = 2.0 + t2.a * 255.0;
         vec4 rnd = hash43(vec3(t3.r * 255.0, t3.g * 255.0, e * 13.7 + 1.3));
-        float rho = 2.0 + (reach - 2.0) * discRadius(rnd.x);
+        // The original eight avoid the primary. Scatter the additional stars
+        // more widely, including the centre, so dense groups do not form rings.
+        float rho = e < 8.0 ? 2.0 + (reach - 2.0) * discRadius(rnd.x)
+                            : 2.5 * reach * discRadius(rnd.x);
         float ang = TAU * rnd.y;
         float l = w * light * (0.7 + 0.3 * rnd.z);
+        // A few bright points among many dim ones keep dense discs from
+        // turning white. Leave the default group and its light intact.
+        if (e >= 8.0) {
+            float r2 = rnd.w * rnd.w;
+            l *= mix(0.06, 1.0, r2 * r2 * r2);
+        }
         if (e + 1.0 > softParams.x) l *= (softParams.x - e);
         pos += vec2(rho * cos(ang) * screen.z, rho * sin(ang) * screen.w);
         emitStar(pos, t1.rgb, t1.a, l);
@@ -158,7 +167,7 @@ void main() {
 
     // ---- GrainCloud gas stars (4 primary stars x 9 slots = 36 verts/chunk) -
     float local = vertId - counts.y;
-    float chunkIdx = floor(local / 36.0);
+    float chunkIdx = floor((local + 0.5) / 36.0);
     float rem = local - chunkIdx * 36.0;
     float jOff = floor(rem / 9.0);
     float sub = rem - jOff * 9.0; // 0 = primary, 1..8 = soft
@@ -170,7 +179,8 @@ void main() {
 
     float cBase = texBases.z + cloudIdx * 6.0;
     vec4 t4 = fetchTexel(cBase + 4.0);
-    float n = (t4.r * 255.0 + t4.g * 65280.0) * 0.125; // encoded as n * 8
+    vec4 t5 = fetchTexel(cBase + 5.0);
+    float n = (t4.r * 255.0 + t4.g * 65280.0) * (t5.a > 0.5 ? 0.125 : 1.0);
     float m = ceil(n);
     if (j >= m) {
         emitClip();
@@ -178,7 +188,6 @@ void main() {
     }
 
     vec4 t3 = fetchTexel(cBase + 3.0);
-    vec4 t5 = fetchTexel(cBase + 5.0);
     float seedLo = t5.g * 255.0;
     float seedHi = t5.b * 255.0;
 

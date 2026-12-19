@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(quiet-galaxy VERSION 5.9.0 LANGUAGES CXX)
+project(quiet-galaxy VERSION 5.11.1 LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_AUTOMOC ON)
 
@@ -52,11 +52,11 @@ add_custom_command(OUTPUT "${skybgv_qsb}"
 add_custom_command(OUTPUT "${skybgf_qsb}"
     COMMAND Qt6::qsb --glsl "100 es,120,150" --hlsl 50 --msl 12
         -o "${skybgf_qsb}" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/skybg.frag"
-    DEPENDS shaders/skybg.frag VERBATIM)
+    DEPENDS shaders/skybg.frag shaders/skyfield.glsl VERBATIM)
 add_custom_command(OUTPUT "${skystv_qsb}"
     COMMAND Qt6::qsb --glsl "100 es,120,150" --hlsl 50 --msl 12
         -o "${skystv_qsb}" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/skystar.vert"
-    DEPENDS shaders/skystar.vert VERBATIM)
+    DEPENDS shaders/skystar.vert shaders/skyfield.glsl VERBATIM)
 add_custom_command(OUTPUT "${skystf_qsb}"
     COMMAND Qt6::qsb --glsl "100 es,120,150" --hlsl 50 --msl 12
         -o "${skystf_qsb}" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/skystar.frag"

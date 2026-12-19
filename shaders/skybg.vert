@@ -9,7 +9,7 @@ layout(std140,binding=0) uniform buf {
     float qt_Opacity;
     float brightness;
     float focal;
-    float pad0;
+    float starCount;
     vec4 resAndFlags; // xy = resolution, z = portrait (0/1), w = drawStarsInFrag (0/1, pole fallback)
     vec4 canvas;      // full picture in item pixels (x, y, w, h)
     mat4 camBasis;    // columns: screen right, screen down, back (toward eye)

@@ -1,8 +1,10 @@
 #version 440
+#extension GL_GOOGLE_include_directive : require
+#include "skyfield.glsl"
 // SPDX-License-Identifier: MIT
 //
-// GPU vertex-pull background sky stars: draws the exact 4-layer spherical star
-// field of sky.frag as 1-pixel GL_POINTS from a static index buffer, avoiding
+// GPU vertex-pull background sky stars: draws the 4-layer spherical star
+// field of skyfield.glsl as 1-pixel GL_POINTS from a static index buffer, avoiding
 // evaluating 4x4 cell hashes on all 8.3M screen pixels per frame.
 layout(location=0) in float vertId;
 layout(location=0) out vec4 vColor;
@@ -29,18 +31,6 @@ layout(binding=1) uniform sampler2D hazeTex;
 const float PI  = 3.14159265359;
 const float TAU = 6.28318530718;
 
-float hash(vec2 p) {
-    vec3 p3 = fract(vec3(p.xyx)*.1031);
-    p3 += dot(p3, p3.yzx + 33.33);
-    return fract((p3.x + p3.y)*p3.z);
-}
-float rankLight(float rank) {
-    float r2 = rank * rank;
-    float r4 = r2 * r2;
-    return mix(.55, 9., r4 * r2 * rank);
-}
-vec3 starColour(vec2 id) { return mix(vec3(.44, .62, 1.), vec3(1., .77, .51), hash(id)); }
-
 void main() {
     if (vertId >= resAndPort.w) {
         vColor = vec4(0.0);
@@ -60,14 +50,10 @@ void main() {
         g = layerGrid[3]; m = layerMeta[3]; ex = layerExtra[3];
     }
 
-    // Star count (0.25-2): scales the chance of a primary and of a soft extra per
-    // cell; above 1 each cell gets a second extra slot.
-    float count = ex.w;
-    float slots = count > 1.0 ? 3.0 : 2.0;
     float local = vertId - g.w;
-    float cellIdx = floor(local / slots);
-    float slot = local - cellIdx * slots; // 0 = primary, 1..2 = soft extras
-    float iyOff = floor(cellIdx / g.z);
+    float cellIdx = floor(local * 0.25);
+    float slot = local - cellIdx * 4.0;
+    float iyOff = floor((cellIdx + 0.5) / g.z);
     float ixOff = cellIdx - iyOff * g.z;
 
     float cells = m.x;
@@ -78,35 +64,17 @@ void main() {
     float iy = g.y + iyOff;
     vec2 id = vec2(ix, iy);
 
-    float amount = min(m.z * count, 1.0);
-    float soft = m.w;
-    vec2 offset;
+    vec2 position;
     vec3 starCol;
-    if (slot < 0.5) {
-        float h = hash(id + 12.3);
-        if (h < 1.0 - amount) {
-            vColor = vec4(0.0);
-            gl_Position = vec4(2.0, 2.0, 0.0, 1.0);
-            gl_PointSize = 1.0;
-            return;
-        }
-        offset = vec2(hash(id + 6.0), hash(id + 19.0)) * 0.68 - 0.34;
-        starCol = starColour(id + 30.0) * rankLight((h - (1.0 - amount)) / amount) * ex.x;
-    } else {
-        float extra = 8.0 * m.z * soft * count / (slots - 1.0);
-        float e2 = slot - 1.0;
-        float h2 = hash(id + 47.1 + 24.2 * e2);
-        if (h2 >= extra) {
-            vColor = vec4(0.0);
-            gl_Position = vec4(2.0, 2.0, 0.0, 1.0);
-            gl_PointSize = 1.0;
-            return;
-        }
-        offset = vec2(hash(id + 53.0 + 30.0 * e2), hash(id + 61.0 + 30.0 * e2)) * 0.68 - 0.34;
-        starCol = starColour(id + 67.0 + 30.0 * e2) * rankLight(min(h2 / extra, 1.0) * soft) * ex.x;
+    if (!skyStar(id, cells, slot, ex.w, m.z, m.w, position, starCol)) {
+        vColor = vec4(0.0);
+        gl_Position = vec4(2.0, 2.0, 0.0, 1.0);
+        gl_PointSize = 1.0;
+        return;
     }
+    starCol *= ex.x;
 
-    vec2 skyTurns = (id + 0.5 + offset) / cells - m.y;
+    vec2 skyTurns = position / cells - m.y;
     float lon = skyTurns.x * TAU;
     float lat = skyTurns.y * TAU;
     if (abs(lat) >= 0.499 * PI) {

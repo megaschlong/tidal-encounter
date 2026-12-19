@@ -134,7 +134,6 @@ public:
         setFlag(Blending, true);
         setFlag(NoBatching, true);
     }
-    ~StarPullMaterial() override { delete dataTex; }
     QSGMaterialType* type() const override {
         static QSGMaterialType t;
         return &t;
@@ -145,7 +144,7 @@ public:
     int compare(const QSGMaterial* other) const override {
         return this == other ? 0 : (this < other ? -1 : 1);
     }
-    QSGTexture* dataTex = nullptr;
+    QSGTexture* dataTex = nullptr; // owned by SimRootNode, shared by all batches
     StarPullUniforms u{};
 };
 
@@ -153,11 +152,9 @@ bool StarPullShader::updateUniformData(RenderState& state, QSGMaterial* newMat, 
     QByteArray* buf = state.uniformData();
     if (buf->size() < int(sizeof(StarPullUniforms))) return false;
     auto* m = static_cast<StarPullMaterial*>(newMat);
-    if (state.isMatrixDirty()) {
-        const QMatrix4x4 mat = state.combinedMatrix();
-        std::memcpy(m->u.matrix, mat.constData(), 64);
-    }
-    if (state.isOpacityDirty()) m->u.opacity = state.opacity();
+    const QMatrix4x4 mat = state.combinedMatrix();
+    std::memcpy(m->u.matrix, mat.constData(), 64);
+    m->u.opacity = state.opacity();
     std::memcpy(buf->data(), &m->u, sizeof(StarPullUniforms));
     return true;
 }
@@ -170,18 +167,26 @@ void StarPullShader::updateSampledImage(RenderState& state, int binding, QSGText
     *texture = m->dataTex;
 }
 
+struct StarBatch : public QSGGeometryNode {
+    StarBatch() {
+        setMaterial(new StarPullMaterial());
+        setFlag(OwnsMaterial, true);
+    }
+    int lowFrames = 0;
+};
+
 struct SimRootNode : public QSGNode {
     int layer = -1;
     QSGNode* skyNode = nullptr;
     QSGGeometryNode* dustNode = nullptr;
     QSGGeometryNode* starNode = nullptr;  // soft sprites that are not clouds (jet clouds, knots' glows)
-    QSGGeometryNode* pointNode = nullptr; // GPU vertex-pull one-pixel stars
+    QSGNode* points = nullptr; // children are GPU vertex-pull StarBatches
+    std::unique_ptr<QSGTexture> pointTexture;
     QSGGeometryNode* nebulaNode = nullptr; // window nebulae, only while there are some
     float nebulaW = 0.f, nebulaH = 0.f;
     QImage pointImg; // reusable 1024 x H RGBA8888_Premultiplied packing buffer
     int dustLowFrames = 0;
     int starLowFrames = 0;
-    int pointLowFrames = 0;
 };
 
 inline float clampf(float v, float lo, float hi) { return std::max(lo, std::min(hi, v)); }
@@ -645,7 +650,7 @@ void GalaxySimItem::setGasGlow(qreal v) {
 
 void GalaxySimItem::setStarCount(qreal v) {
     StarLook l = m_look;
-    l.count = std::clamp(v, 0.25, 2.0);
+    l.count = std::clamp(v, 0.25, 10.0);
     setLook(l);
 }
 
@@ -1638,7 +1643,8 @@ void clearChildren(SimRootNode* root) {
     root->skyNode = nullptr;
     root->dustNode = nullptr;
     root->starNode = nullptr;
-    root->pointNode = nullptr;
+    root->points = nullptr;
+    root->pointTexture.reset();
     root->nebulaNode = nullptr;
 }
 
@@ -1671,11 +1677,9 @@ QSGNode* GalaxySimItem::updatePaintNode(QSGNode* oldNode, UpdatePaintNodeData*) 
             root->starNode = new QSGGeometryNode();
             root->starNode->setMaterial(new ParticleMaterial());
             root->starNode->setFlag(QSGNode::OwnsMaterial, true);
-            root->pointNode = new QSGGeometryNode();
-            root->pointNode->setMaterial(new StarPullMaterial());
-            root->pointNode->setFlag(QSGNode::OwnsMaterial, true);
+            root->points = new QSGNode();
             root->appendChildNode(root->starNode);
-            root->appendChildNode(root->pointNode);
+            root->appendChildNode(root->points);
         }
     }
 
@@ -1683,6 +1687,13 @@ QSGNode* GalaxySimItem::updatePaintNode(QSGNode* oldNode, UpdatePaintNodeData*) 
     const QRectF cv = (src->m_canvas.width() >= 1.0 && src->m_canvas.height() >= 1.0)
                     ? src->m_canvas : QRectF(0, 0, W, H);
     const float bright = float(src->m_brightness);
+
+    // Above the default the sky grows slowly, reaching twice its original
+    // density at the slider maximum. Put the difference into stellar discs
+    // and streams, without piling still more stars into bright gas knots.
+    const float count = float(src->m_look.count);
+    const float extra = std::max(0.f, count - 1.f);
+    const float skyCount = std::min(count, 1.f) + extra / 9.f;
 
     // Fast sky (baked haze + early-rejected far galaxies + GPU vertex-pull sky stars).
     if (m_renderLayer == 0 || m_renderLayer == 1) {
@@ -1692,7 +1703,7 @@ QSGNode* GalaxySimItem::updatePaintNode(QSGNode* oldNode, UpdatePaintNodeData*) 
         sp.width = W;
         sp.height = H;
         sp.brightness = bright;
-        sp.starCount = float(src->m_look.count);
+        sp.starCount = skyCount;
         QSGNode* sn = sky::update(root->skyNode, window(), sp);
         if (sn != root->skyNode) {
             if (root->skyNode) { root->removeChildNode(root->skyNode); delete root->skyNode; }
@@ -1813,7 +1824,7 @@ QSGNode* GalaxySimItem::updatePaintNode(QSGNode* oldNode, UpdatePaintNodeData*) 
     if (root->starNode) fill(root->starNode, c.starOrder, root->starLowFrames);
 
     // ---- GPU vertex-pull one-pixel stars ------------------------------------
-    if (root->pointNode && window()) {
+    if (root->points && window()) {
         const float dpr = float(window()->effectiveDevicePixelRatio());
         const QPointF o0 = mapToScene(QPointF(0.0, 0.0));
         const QPointF o1 = mapToScene(QPointF(1.0, 0.0)) - o0, o2 = mapToScene(QPointF(0.0, 1.0)) - o0;
@@ -1824,11 +1835,13 @@ QSGNode* GalaxySimItem::updatePaintNode(QSGNode* oldNode, UpdatePaintNodeData*) 
         const float keep = std::min(std::sqrt(thin), 1.f);
         // "Star count" thins the star particles below 1 and scales the soft and gas
         // stars both ways; each star keeps its brightness.
-        const float count = float(src->m_look.count);
         const uint32_t keepBelow = uint32_t(keep * std::min(count, 1.f) * 1024.f);
         const StarTables& tb = starTables();
 
-        const float softCount = float(kSoftExtra) * keep * count;
+        // Reference 4K frame: ~242k sky stars and ~165k faint stellar
+        // companions per unit. Compensate for the original target's slight
+        // undershoot at high settings (~12M drawn for a 12.5M target).
+        const float softCount = float(kSoftExtra) * keep * (count + 1.6f * extra);
         const int starStride = 1 + int(std::ceil(softCount));
         const float invDev = 1.f / std::min(devX, devY);
         const float starScaleX = W + 1024.f, starScaleY = H + 1024.f;
@@ -1872,7 +1885,9 @@ QSGNode* GalaxySimItem::updatePaintNode(QSGNode* oldNode, UpdatePaintNodeData*) 
         for (const PixelStar& st : c.pixelStars) {
             const float px = centerX + st.sx * extentScale, py = centerY + st.sy * extentScale;
             const float reach = std::max(st.spread * pxScale, 3.f);
-            const float edge = st.soft > 0.f ? std::max(8.f, (reach + st.far + 1.f) * invDev) : 8.f;
+            // Match the wider scatter in star.vert at screen boundaries.
+            const float spread = softCount > kSoftExtra ? 2.5f * (reach + 0.5f) : reach;
+            const float edge = st.soft > 0.f ? std::max(8.f, (spread + st.far + 1.f) * invDev) : 8.f;
             if (px < -edge || px > W + edge || py < -edge || py > H + edge || (st.seed >> 4 & 1023u) >= keepBelow) continue;
 
             if (st.lift) {
@@ -1941,8 +1956,13 @@ QSGNode* GalaxySimItem::updatePaintNode(QSGNode* oldNode, UpdatePaintNodeData*) 
             const float cx = centerX + g.sx * extentScale, cy = centerY + g.sy * extentScale;
             const float ax = g.ax * extentScale, ay = g.ay * extentScale;
             const float bx = g.bx * extentScale, by = g.by * extentScale;
-            const uint16_t nEnc = uint16_t(clampf(g.count * thin * count * 8.f + 0.5f, 1.f, 65535.f));
-            const float nQuant = float(nEnc) * 0.125f;
+            // Keep eighth-star fades on small clouds. Large clouds can now
+            // exceed 8191 primaries, so use the full 16-bit range there.
+            const float n = g.count * thin * count;
+            const bool large = n >= 8192.f;
+            const float units = large ? 1.f : 8.f;
+            const uint16_t nEnc = uint16_t(clampf(n * units + 0.5f, 1.f, 65535.f));
+            const float nQuant = float(nEnc) / units;
             const int m = int(std::ceil(nQuant));
 
             const size_t off = cloudBuf.size();
@@ -1967,7 +1987,7 @@ QSGNode* GalaxySimItem::updatePaintNode(QSGNode* oldNode, UpdatePaintNodeData*) 
             p[18] = uint8_t(ul & 0xFFu);   p[19] = uint8_t(ul >> 8);
             p[20] = g.top;
             p[21] = uint8_t(usd & 0xFFu);  p[22] = uint8_t(usd >> 8);
-            p[23] = 255u;
+            p[23] = large ? 0u : 255u;
 
             for (int j0 = 0; j0 < m; j0 += kChunkStars) {
                 const size_t co = chunkBuf.size();
@@ -2002,41 +2022,68 @@ QSGNode* GalaxySimItem::updatePaintNode(QSGNode* oldNode, UpdatePaintNodeData*) 
         if (!cloudBuf.empty()) std::memcpy(dst + size_t(cloudTexBase) * 4, cloudBuf.data(), cloudBuf.size());
         if (!chunkBuf.empty()) std::memcpy(dst + size_t(chunkTexBase) * 4, chunkBuf.data(), chunkBuf.size());
 
-        const int soloEnd    = soloCount;
-        const int softEnd    = soloEnd + softCountN * starStride;
-        const int totalVerts = softEnd + chunkCount * (kChunkStars * (1 + kSoftExtra));
-
-        ensureStaticStarIds(root->pointNode, totalVerts, root->pointLowFrames);
-
-        auto* mat = static_cast<StarPullMaterial*>(root->pointNode->material());
-        delete mat->dataTex;
         QImage texView(root->pointImg.constBits(), kTexW, usedH, kTexW * 4, QImage::Format_RGBA8888_Premultiplied);
-        mat->dataTex = window()->createTextureFromImage(texView, QQuickWindow::TextureHasAlphaChannel);
-        mat->dataTex->setFiltering(QSGTexture::Nearest);
-        mat->dataTex->setHorizontalWrapMode(QSGTexture::ClampToEdge);
-        mat->dataTex->setVerticalWrapMode(QSGTexture::ClampToEdge);
+        root->pointTexture.reset(window()->createTextureFromImage(texView, QQuickWindow::TextureHasAlphaChannel));
+        root->pointTexture->setFiltering(QSGTexture::Nearest);
+        root->pointTexture->setHorizontalWrapMode(QSGTexture::ClampToEdge);
+        root->pointTexture->setVerticalWrapMode(QSGTexture::ClampToEdge);
 
-        mat->u.texInvW = 1.f / float(kTexW);
-        mat->u.texInvH = 1.f / float(usedH);
-        mat->u.texW = float(kTexW);
-        mat->u.screen[0] = W;
-        mat->u.screen[1] = H;
-        mat->u.screen[2] = 1.f / devX;
-        mat->u.screen[3] = 1.f / devY;
-        mat->u.counts[0] = float(soloEnd);
-        mat->u.counts[1] = float(softEnd);
-        mat->u.counts[2] = float(totalVerts);
-        mat->u.counts[3] = float(starStride);
-        mat->u.texBases[0] = float(soloTexBase);
-        mat->u.texBases[1] = float(softTexBase);
-        mat->u.texBases[2] = float(cloudTexBase);
-        mat->u.texBases[3] = float(chunkTexBase);
-        mat->u.softParams[0] = softCount;
-        mat->u.softParams[1] = cloudPad;
+        StarPullUniforms u{};
+        u.texInvW = 1.f / float(kTexW);
+        u.texInvH = 1.f / float(usedH);
+        u.texW = float(kTexW);
+        u.screen[0] = W;
+        u.screen[1] = H;
+        u.screen[2] = 1.f / devX;
+        u.screen[3] = 1.f / devY;
+        u.softParams[0] = softCount;
+        u.softParams[1] = cloudPad;
         // Gas stars' share picked to be bright: q >= cut (246/256 at the default 4%).
-        mat->u.softParams[2] = kBrightLift;
-        mat->u.softParams[3] = 1.f - (float(src->m_look.bright) / kTopShare) * (10.f / 256.f);
-        root->pointNode->markDirty(QSGNode::DirtyMaterial);
+        u.softParams[2] = kBrightLift;
+        u.softParams[3] = 1.f - (float(src->m_look.bright) / kTopShare) * (10.f / 256.f);
+
+        // At high targets one screen can exceed 2^24 vertices, where float
+        // IDs start skipping stars. Restart IDs at zero on whole records,
+        // keeping the same packed texture and stable seeds across batches.
+        constexpr int batchSize = 1 << 22;
+        constexpr int chunkStride = kChunkStars * (1 + kSoftExtra);
+        int solo = 0, soft = 0, chunk = 0;
+        QSGNode* next = root->points->firstChild();
+        while (solo < soloCount || soft < softCountN || chunk < chunkCount) {
+            auto* batch = static_cast<StarBatch*>(next);
+            if (batch) next = batch->nextSibling();
+            else {
+                batch = new StarBatch();
+                root->points->appendChildNode(batch);
+            }
+            const int solos = std::min(soloCount - solo, batchSize);
+            const int groups = std::min(softCountN - soft, (batchSize - solos) / starStride);
+            const int softEnd = solos + groups * starStride;
+            const int chunks = std::min(chunkCount - chunk, (batchSize - softEnd) / chunkStride);
+            const int vertices = softEnd + chunks * chunkStride;
+            ensureStaticStarIds(batch, vertices, batch->lowFrames);
+            auto* mat = static_cast<StarPullMaterial*>(batch->material());
+            mat->dataTex = root->pointTexture.get();
+            mat->u = u;
+            mat->u.counts[0] = float(solos);
+            mat->u.counts[1] = float(softEnd);
+            mat->u.counts[2] = float(vertices);
+            mat->u.counts[3] = float(starStride);
+            mat->u.texBases[0] = float(soloTexBase + solo * 4);
+            mat->u.texBases[1] = float(softTexBase + soft * 4);
+            mat->u.texBases[2] = float(cloudTexBase);
+            mat->u.texBases[3] = float(chunkTexBase + chunk);
+            batch->markDirty(QSGNode::DirtyMaterial);
+            solo += solos;
+            soft += groups;
+            chunk += chunks;
+        }
+        while (next) {
+            QSGNode* unused = next;
+            next = next->nextSibling();
+            root->points->removeChildNode(unused);
+            delete unused;
+        }
     }
 
     // ---- Window nebulae -----------------------------------------------------
